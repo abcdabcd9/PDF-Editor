@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import PageCanvas from './PageCanvas'
-import TextOverlay from './TextOverlay'
+import TextOverlay, { type EditTool } from './TextOverlay'
 import type { PDFDocumentProxy } from '../pdf'
-import type { ParseTextResult } from '@shared/ipc'
+import type { ParseTextResult, SearchMatch } from '@shared/ipc'
 
 interface Props {
   doc: PDFDocumentProxy
@@ -11,11 +11,20 @@ interface Props {
   /** 外部请求跳转：每次递增 nonce 触发 */
   jump: { page: number; nonce: number } | null
   onPageChange(i: number): void
+  onWheelZoom?(dir: 1 | -1): void
   editMode?: boolean
+  editTool?: EditTool
   parsedPages?: Record<number, ParseTextResult>
   selectedSpanPage?: number
   selectedSpanIds?: Set<string>
   onSelectSpans?(pageIndex: number, ids: string[], add: boolean): void
+  onPlaceText?(pageIndex: number, x: number, y: number): void
+  onPlaceNote?(pageIndex: number, x: number, y: number): void
+  onHighlight?(pageIndex: number, bbox: [number, number, number, number]): void
+  onInk?(pageIndex: number, points: [number, number][]): void
+  onShiftAt?(pageIndex: number, y: number): void
+  searchMatches?: SearchMatch[]
+  activeMatchIndex?: number
 }
 
 export default function Viewer({
@@ -24,14 +33,94 @@ export default function Viewer({
   scale,
   jump,
   onPageChange,
+  onWheelZoom,
   editMode,
+  editTool = 'select',
   parsedPages,
   selectedSpanPage,
   selectedSpanIds,
-  onSelectSpans
+  onSelectSpans,
+  onPlaceText,
+  onPlaceNote,
+  onHighlight,
+  onInk,
+  onShiftAt,
+  searchMatches,
+  activeMatchIndex
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
+  const panState = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const [panning, setPanning] = useState(false)
+  const [spaceDown, setSpaceDown] = useState(false)
   const [base, setBase] = useState<{ w: number; h: number }>({ w: 595, h: 842 })
+
+  const canPanWithLeft = !editMode || editTool === 'pan' || spaceDown
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent): void => {
+      if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) {
+        setSpaceDown(true)
+      }
+    }
+    const up = (e: KeyboardEvent): void => {
+      if (e.code === 'Space') setSpaceDown(false)
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+    }
+  }, [])
+
+  // Ctrl + 鼠标滚轮放大缩小（必须 passive: false 才能阻止浏览器默认缩放）
+  const wheelZoomRef = useRef(onWheelZoom)
+  wheelZoomRef.current = onWheelZoom
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const onWheel = (e: WheelEvent): void => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      e.preventDefault()
+      if (e.deltaY === 0) return
+      wheelZoomRef.current?.(e.deltaY < 0 ? 1 : -1)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // 抓手平移：拖动期间绑定 window 监听，防止拖出容器中断
+  useEffect(() => {
+    if (!panning) return
+    const onMove = (e: MouseEvent): void => {
+      const p = panState.current
+      const el = scroller.current
+      if (!p || !el) return
+      el.scrollLeft = p.left - (e.clientX - p.x)
+      el.scrollTop = p.top - (e.clientY - p.y)
+    }
+    const onUp = (): void => {
+      panState.current = null
+      setPanning(false)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [panning])
+
+  const onPanStart = (e: React.MouseEvent): void => {
+    const el = scroller.current
+    if (!el) return
+    const isMiddle = e.button === 1
+    const isLeftPan = e.button === 0 && canPanWithLeft
+    if (!isMiddle && !isLeftPan) return
+    e.preventDefault()
+    panState.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }
+    setPanning(true)
+  }
 
   useEffect(() => {
     let alive = true
@@ -65,18 +154,55 @@ export default function Viewer({
   }
 
   return (
-    <div className="viewer" ref={scroller} onScroll={onScroll}>
+    <div
+      className={'viewer' + (canPanWithLeft ? ' can-pan' : '') + (panning ? ' panning' : '')}
+      ref={scroller}
+      onScroll={onScroll}
+      onMouseDown={onPanStart}
+    >
       {Array.from({ length: pageCount }, (_, i) => {
         const parsed = editMode ? parsedPages?.[i] : undefined
-        const overlay =
-          parsed && onSelectSpans ? (
-            <TextOverlay
-              parsed={parsed}
-              scale={scale}
-              selectedIds={selectedSpanPage === i && selectedSpanIds ? selectedSpanIds : new Set()}
-              onSelect={(ids, add) => onSelectSpans(i, ids, add)}
-            />
-          ) : undefined
+        const pageMatches = searchMatches
+          ? searchMatches
+              .map((m, idx) => ({ m, idx }))
+              .filter(({ m }) => m.pageIndex === i)
+          : []
+        const searchLayer =
+          pageMatches.length > 0 ? (
+            <div className="search-layer">
+              {pageMatches.map(({ m, idx }) => (
+                <div
+                  key={idx}
+                  className={'search-hit' + (idx === activeMatchIndex ? ' active' : '')}
+                  style={{
+                    left: m.bbox[0] * scale,
+                    top: m.bbox[1] * scale,
+                    width: Math.max(4, (m.bbox[2] - m.bbox[0]) * scale),
+                    height: Math.max(4, (m.bbox[3] - m.bbox[1]) * scale)
+                  }}
+                />
+              ))}
+            </div>
+          ) : null
+        const overlay = (
+          <>
+            {searchLayer}
+            {editMode && onSelectSpans ? (
+              <TextOverlay
+                parsed={parsed}
+                scale={scale}
+                tool={editTool}
+                selectedIds={selectedSpanPage === i && selectedSpanIds ? selectedSpanIds : new Set()}
+                onSelect={(ids, add) => onSelectSpans(i, ids, add)}
+                onPlaceText={(x, y) => onPlaceText?.(i, x, y)}
+                onPlaceNote={(x, y) => onPlaceNote?.(i, x, y)}
+                onHighlight={(bbox) => onHighlight?.(i, bbox)}
+                onInk={(pts) => onInk?.(i, pts)}
+                onShiftAt={(y) => onShiftAt?.(i, y)}
+              />
+            ) : null}
+          </>
+        )
         return (
           <div key={i} data-page={i} className="vpage">
             <PageCanvas

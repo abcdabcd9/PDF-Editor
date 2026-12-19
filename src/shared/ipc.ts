@@ -7,9 +7,15 @@ export const IpcChannels = {
   sidecarStatusChanged: 'sidecar:statusChanged',
   sidecarRestart: 'sidecar:restart',
   sidecarParseText: 'sidecar:parseText',
+  sidecarFonts: 'sidecar:fonts',
+  sidecarDocFonts: 'sidecar:docFonts',
+  sidecarSearch: 'sidecar:search',
+  sidecarEditText: 'sidecar:editText',
+  sidecarAddElement: 'sidecar:addElement',
   // P1
   fileOpenDialog: 'file:openDialog',
   fileRead: 'file:read',
+  fileSave: 'file:save',
   fileSaveAs: 'file:saveAs',
   fileOverwrite: 'file:overwrite',
   recentList: 'recent:list',
@@ -60,6 +66,157 @@ export interface ParseTextResult {
   spans: TextSpan[]
 }
 
+export interface SystemFont {
+  name: string
+  path: string
+  family: string
+}
+
+export interface DocumentFont {
+  name: string
+  rawName: string
+  subset: boolean
+  pageCount: number
+  matchedPath: string
+  matchedName: string
+  base14: string
+}
+
+export interface SearchMatch {
+  pageIndex: number
+  bbox: [number, number, number, number]
+  text: string
+}
+
+export interface EditTextRequest {
+  pageIndex: number
+  bbox: [number, number, number, number]
+  origin: [number, number]
+  originalText: string
+  newText: string
+  font: string
+  size: number
+  color: string
+  rotation: number
+  preferredFontPath?: string | null
+  forceFallback?: boolean
+}
+
+export interface EditTextResult {
+  bytes: Uint8Array
+  strategyUsed: 'strategy_a' | 'strategy_b'
+  fallbackUsed: boolean
+  fallbackReason: string
+  fontUsed: string
+}
+
+export type ElementPayload =
+  | {
+      type: 'text'
+      pageIndex: number
+      x: number
+      y: number
+      width: number
+      height: number
+      text: string
+      size: number
+      color: string
+      bold?: boolean
+      fontPath?: string
+    }
+  | {
+      type: 'image'
+      pageIndex: number
+      x: number
+      y: number
+      width: number
+      height: number
+      replaceRect?: [number, number, number, number]
+      keepAspect?: boolean
+    }
+  | {
+      type: 'highlight'
+      pageIndex: number
+      bbox: [number, number, number, number]
+      color: string
+      opacity: number
+    }
+  | {
+      type: 'note'
+      pageIndex: number
+      x: number
+      y: number
+      content: string
+      title?: string
+    }
+  | {
+      type: 'ink'
+      pageIndex: number
+      points: [number, number][]
+      color: string
+      width: number
+    }
+  | {
+      type: 'watermark'
+      pages: number[] | 'all'
+      text: string
+      size: number
+      color: string
+      opacity: number
+      rotation: number
+      offsetX?: number
+      offsetY?: number
+      fontPath?: string
+    }
+  | {
+      type: 'headerFooter'
+      pages: number[] | 'all'
+      headerLeft?: string
+      headerCenter?: string
+      headerRight?: string
+      footerLeft?: string
+      footerCenter?: string
+      footerRight?: string
+      size: number
+      color: string
+      margin: number
+      fontPath?: string
+    }
+  | {
+      type: 'shiftContent'
+      pageIndex: number
+      splitY: number
+      deltaY: number
+      extendPage?: boolean
+      insertText?: {
+        text: string
+        x: number
+        y: number
+        size: number
+        color: string
+        bold?: boolean
+        font?: string
+        fontPath?: string
+      }
+    }
+  | {
+      type: 'distributeLines'
+      pageIndex: number
+      spans: TextSpan[]
+      targetStep?: number
+      alignLeft?: boolean
+      alignMode?: 'none' | 'left' | 'center' | 'right'
+      distribute?: boolean
+    }
+  | {
+      type: 'nudgeSpans'
+      pageIndex: number
+      spans: TextSpan[]
+      dx: number
+      dy: number
+      eraseOnly?: boolean
+    }
+
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
 export interface OpenedFile {
@@ -104,11 +261,22 @@ export interface PdfWorkstationApi {
   restartSidecar(): Promise<SidecarStatus>
   onSidecarStatusChange(listener: (status: SidecarStatus) => void): () => void
   parsePageText(bytes: Uint8Array, pageIndex: number): Promise<Result<ParseTextResult>>
+  listSystemFonts(): Promise<Result<SystemFont[]>>
+  listDocumentFonts(bytes: Uint8Array): Promise<Result<DocumentFont[]>>
+  searchText(bytes: Uint8Array, query: string): Promise<Result<SearchMatch[]>>
+  editText(bytes: Uint8Array, payload: EditTextRequest): Promise<Result<EditTextResult>>
+  addElement(
+    bytes: Uint8Array,
+    payload: ElementPayload,
+    image?: { name: string; mime: string; bytes: Uint8Array }
+  ): Promise<Result<Uint8Array>>
 
   /** 从拖拽的 File 对象获取磁盘路径 */
   getPathForFile(file: File): string
   openPdfDialog(): Promise<Result<OpenedFile[]>>
   readPdf(path: string): Promise<Result<OpenedFile>>
+  /** 直接保存到原路径（原子写入，类似 Word 的 Ctrl+S，不退出） */
+  saveFile(path: string, bytes: Uint8Array): Promise<Result<boolean>>
   /** 另存为（副本导出）。用户取消返回 data=null */
   saveAs(bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string } | null>>
   /** 覆盖原文件：主进程弹出二次确认；用户拒绝返回 data=false */

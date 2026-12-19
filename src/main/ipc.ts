@@ -76,6 +76,17 @@ export function registerPdfIpc(): void {
 
   ipcMain.handle(IpcChannels.fileRead, (_e, path: string) => wrap(() => readPdfFile(path)))
 
+  ipcMain.handle(IpcChannels.fileSave, (_e, path: string, bytes: Uint8Array) =>
+    wrap(async () => {
+      ensurePdfPath(path)
+      const tmp = path + '.tmp-write'
+      await fs.writeFile(tmp, bytes)
+      await fs.rename(tmp, path)
+      await addRecent(path)
+      return true
+    })
+  )
+
   ipcMain.handle(IpcChannels.fileSaveAs, (e, bytes: Uint8Array, suggestedName: string) =>
     wrap(async () => {
       const win = winOf(e)

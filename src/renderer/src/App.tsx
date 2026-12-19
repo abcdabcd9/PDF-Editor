@@ -1,11 +1,16 @@
 ﻿import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
   WORK_MODES,
+  type DocumentFont,
+  type EditTextRequest,
+  type ElementPayload,
   type OpenedFile,
   type PageOp,
   type ParseTextResult,
   type Result,
+  type SearchMatch,
   type SidecarStatus,
+  type SystemFont,
   type TextSpan,
   type WorkMode
 } from '@shared/ipc'
@@ -14,7 +19,31 @@ import { renderPageToBlob, toPngBytes, usePdfDoc } from './pdf'
 import Thumbnails from './components/Thumbnails'
 import Viewer from './components/Viewer'
 import Dialogs, { type DialogResult, type DialogState } from './components/Dialogs'
-import InspectorPanel from './components/InspectorPanel'
+import InspectorPanel, { type LastEditInfo } from './components/InspectorPanel'
+import EditDialogs, { type EditDialogState } from './components/EditDialogs'
+import type { EditTool } from './components/TextOverlay'
+import {
+  CursorIcon,
+  FolderOpenIcon,
+  HandIcon,
+  HeaderFooterIcon,
+  HighlightIcon,
+  ImageIcon,
+  NoteIcon,
+  PenIcon,
+  RedoIcon,
+  RotateLeftIcon,
+  RotateRightIcon,
+  SaveIcon,
+  SearchIcon,
+  ShiftLinesIcon,
+  SidebarIcon,
+  TextIcon,
+  UndoIcon,
+  WatermarkIcon,
+  ZoomInIcon,
+  ZoomOutIcon
+} from './components/Icons'
 
 const MODE_HINTS: Record<WorkMode, string> = {
   编辑: '',
@@ -41,10 +70,46 @@ export default function App() {
   const [page, setPage] = useState(0)
   const [jump, setJump] = useState<{ page: number; nonce: number } | null>(null)
   const [dragOver, setDragOver] = useState(false)
+  const [showSidebar, setShowSidebar] = useState(true)
+  const [showInspector, setShowInspector] = useState(true)
+  const [sidebarWidth, setSidebarWidth] = useState(150)
   const [parseCache, setParseCache] = useState<Record<string, ParseTextResult>>({})
   const [parseLoading, setParseLoading] = useState(false)
   const [parseError, setParseError] = useState<string | null>(null)
   const [spanSel, setSpanSel] = useState<{ page: number; ids: string[] }>({ page: 0, ids: [] })
+  const [editTool, setEditTool] = useState<EditTool>('select')
+  const [editDialog, setEditDialog] = useState<EditDialogState>(null)
+  const [fonts, setFonts] = useState<SystemFont[]>([])
+  const [docFonts, setDocFonts] = useState<DocumentFont[]>([])
+  const [recentColors, setRecentColors] = useState<string[]>([
+    '#000000',
+    '#1f2328',
+    '#cf222e',
+    '#0969da',
+    '#1a7f37'
+  ])
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchMatches, setSearchMatches] = useState<SearchMatch[]>([])
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const [lastEdit, setLastEdit] = useState<LastEditInfo | null>(null)
+
+  const addRecentColor = useCallback((c: string): void => {
+    const hex = c.toLowerCase()
+    setRecentColors((prev) => [hex, ...prev.filter((x) => x !== hex)].slice(0, 8))
+  }, [])
+
+  const invalidateTabCache = useCallback((tabId: string): void => {
+    setParseCache((prev) => {
+      const next: Record<string, ParseTextResult> = {}
+      const pfx = `${tabId}:`
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(pfx)) next[k] = v
+      }
+      return next
+    })
+  }, [])
 
   const tab: DocTab | null = useMemo(
     () => state.tabs.find((t) => t.id === state.activeId) ?? null,
@@ -106,6 +171,190 @@ export default function App() {
       void parsePage(page)
     }
   }, [mode, page, tab?.id, tab?.index, doc, sidecar?.state]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sidecar 就绪时加载系统字体列表
+  useEffect(() => {
+    if (sidecar?.state === 'running' && fonts.length === 0) {
+      void window.api.listSystemFonts().then((r) => {
+        if (r.ok) setFonts(r.data)
+      })
+    }
+  }, [sidecar?.state, fonts.length])
+
+  // 文档打开或变更时自动识别本文件正在使用的字体
+  useEffect(() => {
+    if (!tab || !bytes || sidecar?.state !== 'running') {
+      setDocFonts([])
+      return
+    }
+    let alive = true
+    void window.api.listDocumentFonts(bytes).then((r) => {
+      if (alive && r.ok) setDocFonts(r.data)
+    })
+    return () => {
+      alive = false
+    }
+  }, [tab?.id, tab?.index, sidecar?.state]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const runSearch = useCallback(
+    async (q: string): Promise<void> => {
+      if (!bytes || sidecar?.state !== 'running' || !q.trim()) {
+        setSearchMatches([])
+        setActiveMatchIdx(0)
+        return
+      }
+      const r = await window.api.searchText(bytes, q)
+      if (!r.ok) {
+        fail(r.error)
+        return
+      }
+      setSearchMatches(r.data)
+      setActiveMatchIdx(0)
+      if (r.data.length > 0) jumpTo(r.data[0].pageIndex)
+      else info(`未找到“${q}”`)
+    },
+    [bytes, sidecar?.state] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+
+  const stepSearch = (dir: 1 | -1): void => {
+    if (searchMatches.length === 0) return
+    const next = (activeMatchIdx + dir + searchMatches.length) % searchMatches.length
+    setActiveMatchIdx(next)
+    jumpTo(searchMatches[next].pageIndex)
+  }
+
+  const nudgeOrErase = (spans: TextSpan[], dx: number, dy: number, eraseOnly = false): Promise<void> =>
+    guard(eraseOnly ? '擦除文字' : '微调位置', async () => {
+      if (!tab || !bytes) return
+      const out = unwrap(
+        await window.api.addElement(bytes, {
+          type: 'nudgeSpans',
+          pageIndex: page,
+          spans,
+          dx,
+          dy,
+          eraseOnly
+        })
+      )
+      if (!out) return
+      if (eraseOnly) {
+        setSpanSel({ page, ids: [] })
+        invalidateTabCache(tab.id)
+        dispatch({ type: 'push', id: tab.id, bytes: out })
+        info('已擦除选中文字（可撤销）')
+        return
+      }
+      // 保留选中框与即时坐标偏移，支持连续按方向键微调而无需重新点选
+      const movedIds = new Set(spans.map((s) => s.id))
+      const nextIndex = tab.index + 1
+      const curPage = parseCache[`${tab.id}:${tab.index}:${page}`]
+      if (curPage) {
+        const updated: ParseTextResult = {
+          ...curPage,
+          spans: curPage.spans.map((s) =>
+            movedIds.has(s.id)
+              ? {
+                  ...s,
+                  bbox: [s.bbox[0] + dx, s.bbox[1] + dy, s.bbox[2] + dx, s.bbox[3] + dy],
+                  origin: [s.origin[0] + dx, s.origin[1] + dy]
+                }
+              : s
+          )
+        }
+        setParseCache((prev) => {
+          const next: Record<string, ParseTextResult> = {}
+          const pfx = `${tab.id}:`
+          for (const [k, v] of Object.entries(prev)) {
+            if (!k.startsWith(pfx)) next[k] = v
+          }
+          next[`${tab.id}:${nextIndex}:${page}`] = updated
+          return next
+        })
+      } else {
+        invalidateTabCache(tab.id)
+      }
+      dispatch({ type: 'push', id: tab.id, bytes: out })
+      info(`已微调 (${dx >= 0 ? '+' : ''}${dx}, ${dy >= 0 ? '+' : ''}${dy}) pt，可继续按方向键`)
+    })
+
+  const startResizeSidebar = (e: React.MouseEvent): void => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = sidebarWidth
+    const onMove = (ev: MouseEvent): void => {
+      setSidebarWidth(Math.max(100, Math.min(360, startW + (ev.clientX - startX))))
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
+  const applyTextEdit = (req: EditTextRequest): Promise<void> =>
+    guard('原位编辑', async () => {
+      if (!tab || !bytes) return
+      const res = unwrap(await window.api.editText(bytes, req))
+      if (!res) return
+      setLastEdit({
+        strategyUsed: res.strategyUsed,
+        fallbackUsed: res.fallbackUsed,
+        fallbackReason: res.fallbackReason,
+        fontUsed: res.fontUsed
+      })
+      setSpanSel({ page: req.pageIndex, ids: [] })
+      invalidateTabCache(tab.id)
+      dispatch({ type: 'push', id: tab.id, bytes: res.bytes })
+      info(
+        res.fallbackUsed
+          ? `已应用修改（策略 B 兜底重绘 · ${res.fontUsed}）`
+          : `已应用修改（策略 A 原字体替换 · ${res.fontUsed}）`
+      )
+    })
+
+  const applyElement = (
+    payload: ElementPayload,
+    image?: { name: string; mime: string; bytes: Uint8Array }
+  ): Promise<void> =>
+    guard('添加元素', async () => {
+      if (!tab || !bytes) return
+      const out = unwrap(await window.api.addElement(bytes, payload, image))
+      if (!out) return
+      invalidateTabCache(tab.id)
+      dispatch({ type: 'push', id: tab.id, bytes: out })
+      info('已写入新元素（可撤销）')
+    })
+
+  const insertImageElement = (): Promise<void> =>
+    guard('插入图片', async () => {
+      if (!tab || !bytes) return
+      const raws = unwrap(await window.api.pickImages())
+      if (!raws || raws.length === 0) return
+      const im = raws[0]
+      const img =
+        im.mime === 'image/jpeg' || im.mime === 'image/png'
+          ? im
+          : { name: im.name, mime: 'image/png', bytes: await toPngBytes(im.bytes, im.mime) }
+      // 若当前选有单个文本框，可用其位置/尺寸；否则放在页面左上安全区域
+      const target = selectedSpans[0]
+      const x = target ? target.bbox[0] : 40
+      const y = target ? target.bbox[1] : 40
+      const width = target ? Math.max(80, target.bbox[2] - target.bbox[0]) : 180
+      const height = target ? Math.max(60, target.bbox[3] - target.bbox[1]) : 135
+      await applyElement(
+        {
+          type: 'image',
+          pageIndex: page,
+          x,
+          y,
+          width,
+          height,
+          keepAspect: true
+        },
+        img
+      )
+    })
 
   const selectedSpanIdSet = useMemo(() => new Set(spanSel.ids), [spanSel.ids])
   const selectedSpans: TextSpan[] = useMemo(() => {
@@ -199,6 +448,7 @@ export default function App() {
       if (opts.asNewTab) {
         dispatch({ type: 'open', tab: makeTab(opts.asNewTab, null, out, false) })
       } else {
+        invalidateTabCache(tab.id)
         dispatch({ type: 'push', id: tab.id, bytes: out, selected: opts.selectAfter })
       }
       info(opts.okMsg ?? `${label}完成`)
@@ -304,6 +554,25 @@ export default function App() {
       info(`已由 ${images.length} 张图片生成 PDF（未保存）`)
     })
 
+  const saveDirect = (): Promise<void> =>
+    guard('保存', async () => {
+      if (!tab || !bytes) return
+      if (!tab.path) {
+        const r = unwrap(await window.api.saveAs(bytes, `${stem(tab.name)}.pdf`))
+        if (!r) return
+        dispatch({ type: 'saved', id: tab.id, path: r.path, name: r.path.split(/[\\/]/).pop() })
+        refreshRecent()
+        info(`已保存：${r.path}`)
+        return
+      }
+      const ok = unwrap(await window.api.saveFile(tab.path, bytes))
+      if (ok) {
+        dispatch({ type: 'saved', id: tab.id })
+        refreshRecent()
+        info(`已保存：${tab.path}`)
+      }
+    })
+
   const saveCopy = (): Promise<void> =>
     guard('另存为', async () => {
       if (!tab || !bytes) return
@@ -329,10 +598,18 @@ export default function App() {
     })
 
   const undo = (): void => {
-    if (tab) dispatch({ type: 'undo', id: tab.id })
+    if (tab) {
+      setSpanSel({ page: 0, ids: [] })
+      setLastEdit(null)
+      dispatch({ type: 'undo', id: tab.id })
+    }
   }
   const redo = (): void => {
-    if (tab) dispatch({ type: 'redo', id: tab.id })
+    if (tab) {
+      setSpanSel({ page: 0, ids: [] })
+      setLastEdit(null)
+      dispatch({ type: 'redo', id: tab.id })
+    }
   }
 
   const jumpTo = useCallback((p: number): void => {
@@ -342,10 +619,55 @@ export default function App() {
   // 键盘快捷键（用 ref 保存最新处理函数，避免重复绑定）
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {})
   keyHandler.current = (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return
     const target = e.target as HTMLElement
-    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return
+    const inInput = ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)
+    if (e.key === 'Escape' && searchOpen) {
+      setSearchOpen(false)
+      setSearchMatches([])
+      return
+    }
+    // 编辑模式下方向键微调选中文字（±1pt，Shift ±5pt）与 Delete 擦除
+    if (
+      !inInput &&
+      !(e.ctrlKey || e.metaKey) &&
+      mode === '编辑' &&
+      editTool === 'select' &&
+      selectedSpans.length > 0 &&
+      sidecar?.state === 'running' &&
+      !busy
+    ) {
+      const step = e.shiftKey ? 5 : 1
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        void nudgeOrErase(selectedSpans, 0, -step)
+        return
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        void nudgeOrErase(selectedSpans, 0, step)
+        return
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        void nudgeOrErase(selectedSpans, -step, 0)
+        return
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        void nudgeOrErase(selectedSpans, step, 0)
+        return
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault()
+        void nudgeOrErase(selectedSpans, 0, 0, true)
+        return
+      }
+    }
+    if (!(e.ctrlKey || e.metaKey)) return
     const k = e.key.toLowerCase()
+    if (k === 'f') {
+      e.preventDefault()
+      setSearchOpen(true)
+      setTimeout(() => searchInputRef.current?.focus(), 0)
+      return
+    }
+    if (inInput) return
     if (k === 'o') {
       e.preventDefault()
       void openDialog()
@@ -355,6 +677,9 @@ export default function App() {
     } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
       e.preventDefault()
       redo()
+    } else if (k === 's' && !e.shiftKey) {
+      e.preventDefault()
+      void saveDirect()
     } else if (k === 's' && e.shiftKey) {
       e.preventDefault()
       void saveCopy()
@@ -434,160 +759,331 @@ export default function App() {
       </div>
 
       <div className="toolbar">
-        <div className="group">
-          <button onClick={openDialog} disabled={disabled}>
-            打开
-          </button>
-          <select
-            value=""
-            disabled={disabled || recent.length === 0}
-            onChange={(e) => e.target.value && void openPath(e.target.value)}
-            title="最近文件"
-          >
-            <option value="">最近文件…</option>
-            {recent.map((p) => (
-              <option key={p} value={p}>
-                {p.split(/[\\/]/).pop()} — {p}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="group">
-          <button onClick={undo} disabled={disabled || !tab || tab.index === 0} title="撤销（Ctrl+Z）">
-            撤销
-          </button>
-          <button
-            onClick={redo}
-            disabled={disabled || !tab || tab.index >= tab.history.length - 1}
-            title="重做（Ctrl+Y）"
-          >
-            重做
-          </button>
-        </div>
-        <div className="group">
-          <button onClick={saveCopy} disabled={disabled || !hasDoc} title="另存为副本（Ctrl+Shift+S）">
-            另存为副本
-          </button>
-          <button
-            onClick={overwriteOriginal}
-            disabled={disabled || !hasDoc || !tab?.path}
-            title="覆盖原文件（需二次确认）"
-          >
-            覆盖原文件…
-          </button>
-        </div>
-
-        {mode === '编辑' && (
-          <div className="group">
+        <div className="toolbar-row toolbar-main">
+          <div className="group qat">
             <button
-              onClick={() => void parsePage(page, true)}
-              disabled={disabled || !hasDoc || sidecar?.state !== 'running' || parseLoading}
-            >
-              解析当前页
-            </button>
-            <span className="muted">只读文本解析与属性查看（暂不写回）</span>
-          </div>
-        )}
-        {mode === '页面' && (
-          <div className="group">
-            <button onClick={doMerge} disabled={disabled || !hasDoc}>
-              合并…
-            </button>
-            <button onClick={() => setDialog({ kind: 'split' })} disabled={disabled || !hasDoc}>
-              拆分…
-            </button>
-            <button
-              onClick={() => needSel() && void runOp('删除页面', { type: 'delete', pages: selected })}
+              className="primary icon-btn qat-save"
+              onClick={saveDirect}
               disabled={disabled || !hasDoc}
+              title="保存（Ctrl+S）；未保存过的新文档会弹出另存框"
             >
-              删除
+              <SaveIcon />
+              <span>保存</span>
+              {tab && isDirty(tab) && <span className="unsaved-dot" aria-hidden="true" />}
             </button>
-            <button onClick={() => rotate(-90)} disabled={disabled || !hasDoc}>
-              ⟲ 左转
+            <button
+              className="icon-only"
+              onClick={undo}
+              disabled={disabled || !tab || tab.index === 0}
+              title="撤销（Ctrl+Z）"
+            >
+              <UndoIcon />
             </button>
-            <button onClick={() => rotate(90)} disabled={disabled || !hasDoc}>
-              ⟳ 右转
-            </button>
-            <button onClick={() => rotate(180)} disabled={disabled || !hasDoc}>
-              180°
-            </button>
-            <button onClick={() => setDialog({ kind: 'pages', title: '提取页面' })} disabled={disabled || !hasDoc}>
-              提取…
-            </button>
-            <button onClick={() => setDialog({ kind: 'blank' })} disabled={disabled || !hasDoc}>
-              插入空白页…
+            <button
+              className="icon-only"
+              onClick={redo}
+              disabled={disabled || !tab || tab.index >= tab.history.length - 1}
+              title="重做（Ctrl+Y）"
+            >
+              <RedoIcon />
             </button>
           </div>
-        )}
-        {mode === '转换' && (
           <div className="group">
-            <button onClick={doImagesToPdf} disabled={disabled}>
-              图片转 PDF…
+            <button className="icon-btn" onClick={openDialog} disabled={disabled}>
+              <FolderOpenIcon />
+              <span>打开</span>
             </button>
-            <button onClick={() => setDialog({ kind: 'images' })} disabled={disabled || !hasDoc}>
-              导出为图片…
+            <select
+              className="recent-select"
+              value=""
+              disabled={disabled || recent.length === 0}
+              onChange={(e) => e.target.value && void openPath(e.target.value)}
+              title="最近文件"
+            >
+              <option value="">最近文件…</option>
+              {recent.map((p) => (
+                <option key={p} value={p}>
+                  {p.split(/[\\/]/).pop()} — {p}
+                </option>
+              ))}
+            </select>
+            <button onClick={saveCopy} disabled={disabled || !hasDoc} title="另存为副本（Ctrl+Shift+S）">
+              另存为副本
             </button>
-            <span className="muted">Office/HTML/Markdown 互转将在 P3 提供</span>
+            <button
+              onClick={overwriteOriginal}
+              disabled={disabled || !hasDoc || !tab?.path}
+              title="覆盖原文件（需二次确认）"
+            >
+              覆盖原文件…
+            </button>
+          </div>
+
+          <div className="group right">
+            <button
+              className={'icon-btn' + (showSidebar ? ' is-open' : '')}
+              onClick={() => setShowSidebar((v) => !v)}
+              disabled={!hasDoc}
+              title={showSidebar ? '收起缩略图栏' : '展开缩略图栏'}
+            >
+              <SidebarIcon />
+              <span>{showSidebar ? '隐藏预览' : '显示预览'}</span>
+            </button>
+            {mode === '编辑' && (
+              <button
+                className={'icon-btn' + (showInspector ? ' is-open' : '')}
+                onClick={() => setShowInspector((v) => !v)}
+                disabled={!hasDoc}
+                title={showInspector ? '收起右侧属性栏' : '展开右侧属性栏'}
+              >
+                <SidebarIcon style={{ transform: 'scaleX(-1)' }} />
+                <span>{showInspector ? '隐藏属性' : '显示属性'}</span>
+              </button>
+            )}
+            <button
+              className="icon-btn"
+              onClick={() => {
+                setSearchOpen((v) => !v)
+                setTimeout(() => searchInputRef.current?.focus(), 0)
+              }}
+              disabled={!hasDoc || sidecar?.state !== 'running'}
+              title="查找文本（Ctrl+F）"
+            >
+              <SearchIcon />
+              <span>查找</span>
+            </button>
+            <button
+              className="icon-only"
+              onClick={() => setScale(ZOOMS[Math.max(0, ZOOMS.indexOf(scale) - 1)] ?? 1)}
+              disabled={!hasDoc || scale <= ZOOMS[0]}
+              title="缩小"
+            >
+              <ZoomOutIcon />
+            </button>
+            <span className="zoom">{Math.round(scale * 100)}%</span>
+            <button
+              className="icon-only"
+              onClick={() => setScale(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(scale) + 1)] ?? 1)}
+              disabled={!hasDoc || scale >= ZOOMS[ZOOMS.length - 1]}
+              title="放大"
+            >
+              <ZoomInIcon />
+            </button>
+          </div>
+        </div>
+
+        {(mode === '编辑' || mode === '页面' || mode === '转换' || MODE_HINTS[mode]) && (
+          <div className="toolbar-row toolbar-sub">
+            {mode === '编辑' && (
+              <>
+                {(
+                  [
+                    ['select', '选择/改字', <CursorIcon key="c" />],
+                    ['pan', '抓手拖动', <HandIcon key="h" />],
+                    ['shift', '移位/插行', <ShiftLinesIcon key="s" />],
+                    ['text', '新增文本', <TextIcon key="t" />],
+                    ['highlight', '高亮', <HighlightIcon key="hl" />],
+                    ['note', '便签', <NoteIcon key="n" />],
+                    ['ink', '画笔', <PenIcon key="p" />]
+                  ] as [EditTool, string, React.ReactNode][]
+                ).map(([id, label, icon]) => (
+                  <button
+                    key={id}
+                    className={'icon-btn' + (editTool === id ? ' active-tool' : '')}
+                    onClick={() => setEditTool(id)}
+                    disabled={disabled || !hasDoc}
+                  >
+                    {icon}
+                    <span>{label}</span>
+                  </button>
+                ))}
+                <span className="sub-divider" />
+                <button
+                  className="icon-btn"
+                  onClick={() => void insertImageElement()}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  <ImageIcon />
+                  <span>插入图片</span>
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setEditDialog({ kind: 'watermark' })}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  <WatermarkIcon />
+                  <span>水印</span>
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setEditDialog({ kind: 'headerFooter' })}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  <HeaderFooterIcon />
+                  <span>页眉页脚</span>
+                </button>
+              </>
+            )}
+            {mode === '页面' && (
+              <>
+                <button onClick={doMerge} disabled={disabled || !hasDoc}>
+                  合并…
+                </button>
+                <button onClick={() => setDialog({ kind: 'split' })} disabled={disabled || !hasDoc}>
+                  拆分…
+                </button>
+                <button
+                  onClick={() => needSel() && void runOp('删除页面', { type: 'delete', pages: selected })}
+                  disabled={disabled || !hasDoc}
+                >
+                  删除
+                </button>
+                <span className="sub-divider" />
+                <button className="icon-btn" onClick={() => rotate(-90)} disabled={disabled || !hasDoc}>
+                  <RotateLeftIcon />
+                  <span>左转</span>
+                </button>
+                <button className="icon-btn" onClick={() => rotate(90)} disabled={disabled || !hasDoc}>
+                  <RotateRightIcon />
+                  <span>右转</span>
+                </button>
+                <button onClick={() => rotate(180)} disabled={disabled || !hasDoc}>
+                  180°
+                </button>
+                <span className="sub-divider" />
+                <button onClick={() => setDialog({ kind: 'pages', title: '提取页面' })} disabled={disabled || !hasDoc}>
+                  提取…
+                </button>
+                <button onClick={() => setDialog({ kind: 'blank' })} disabled={disabled || !hasDoc}>
+                  插入空白页…
+                </button>
+              </>
+            )}
+            {mode === '转换' && (
+              <>
+                <button onClick={doImagesToPdf} disabled={disabled}>
+                  图片转 PDF…
+                </button>
+                <button onClick={() => setDialog({ kind: 'images' })} disabled={disabled || !hasDoc}>
+                  导出为图片…
+                </button>
+                <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>
+                  Office/HTML/Markdown 互转将在 P3 提供
+                </span>
+              </>
+            )}
+            {MODE_HINTS[mode] && <span className="muted" style={{ fontSize: 12 }}>{MODE_HINTS[mode]}</span>}
           </div>
         )}
-        {MODE_HINTS[mode] && <span className="muted">{MODE_HINTS[mode]}</span>}
-
-        <div className="group right">
-          <button
-            onClick={() => setScale(ZOOMS[Math.max(0, ZOOMS.indexOf(scale) - 1)] ?? 1)}
-            disabled={!hasDoc || scale <= ZOOMS[0]}
-          >
-            －
-          </button>
-          <span className="zoom">{Math.round(scale * 100)}%</span>
-          <button
-            onClick={() => setScale(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(scale) + 1)] ?? 1)}
-            disabled={!hasDoc || scale >= ZOOMS[ZOOMS.length - 1]}
-          >
-            ＋
-          </button>
-        </div>
       </div>
 
       <main className="workspace">
         {hasDoc && tab && doc ? (
           <>
-            <aside className="sidebar">
-              <Thumbnails
-                doc={doc}
-                pageCount={pageCount}
-                selected={selected}
-                currentPage={page}
-                onSelect={(sel) => dispatch({ type: 'select', id: tab.id, selected: sel })}
-                onJump={jumpTo}
-                onReorder={(order, newSel) =>
-                  void runOp('重排页面', { type: 'reorder', order }, { selectAfter: newSel })
-                }
-              />
+            <aside
+              className={'sidebar' + (showSidebar ? '' : ' collapsed')}
+              style={{ width: showSidebar ? sidebarWidth : 0 }}
+              aria-hidden={!showSidebar}
+            >
+              <div className="sidebar-inner" style={{ width: sidebarWidth }}>
+                <Thumbnails
+                  doc={doc}
+                  pageCount={pageCount}
+                  selected={selected}
+                  currentPage={page}
+                  onSelect={(sel) => dispatch({ type: 'select', id: tab.id, selected: sel })}
+                  onJump={jumpTo}
+                  onReorder={(order, newSel) =>
+                    void runOp('重排页面', { type: 'reorder', order }, { selectAfter: newSel })
+                  }
+                />
+              </div>
             </aside>
+            {showSidebar && (
+              <div
+                className="sidebar-resizer"
+                onMouseDown={startResizeSidebar}
+                title="拖拽调整预览栏宽度"
+              />
+            )}
             <Viewer
               doc={doc}
               pageCount={pageCount}
               scale={scale}
               jump={jump}
               onPageChange={setPage}
+              onWheelZoom={(dir) =>
+                setScale((prev) => {
+                  const i = ZOOMS.indexOf(prev)
+                  if (i < 0) return dir > 0 ? 1.25 : 0.75
+                  return ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + dir))]
+                })
+              }
               editMode={mode === '编辑'}
+              editTool={editTool}
               parsedPages={parsedPagesForDoc}
               selectedSpanPage={spanSel.page}
               selectedSpanIds={selectedSpanIdSet}
               onSelectSpans={onSelectSpans}
+              onPlaceText={(p, x, y) => setEditDialog({ kind: 'text', pageIndex: p, x, y })}
+              onPlaceNote={(p, x, y) => setEditDialog({ kind: 'note', pageIndex: p, x, y })}
+              onHighlight={(p, bbox) =>
+                void applyElement({
+                  type: 'highlight',
+                  pageIndex: p,
+                  bbox,
+                  color: '#fff275',
+                  opacity: 0.35
+                })
+              }
+              onInk={(p, points) =>
+                void applyElement({
+                  type: 'ink',
+                  pageIndex: p,
+                  points,
+                  color: '#e6331a',
+                  width: 2
+                })
+              }
+              onShiftAt={(p, y) => setEditDialog({ kind: 'shift', pageIndex: p, splitY: y })}
+              searchMatches={searchMatches}
+              activeMatchIndex={activeMatchIdx}
             />
             {mode === '编辑' && (
-              <InspectorPanel
-                sidecar={sidecar}
-                pageIndex={page}
-                parsed={currentParsed}
-                loading={parseLoading}
-                error={parseError}
-                selectedSpans={selectedSpans}
-                onReparse={() => void parsePage(page, true)}
-                onRestartSidecar={restartSidecar}
-              />
+              <div
+                className={'inspector-wrap' + (showInspector ? '' : ' collapsed')}
+                aria-hidden={!showInspector}
+              >
+                <InspectorPanel
+                  sidecar={sidecar}
+                  pageIndex={page}
+                  parsed={currentParsed}
+                  loading={parseLoading}
+                  editing={!!busy}
+                  error={parseError}
+                  selectedSpans={selectedSpans}
+                  fonts={fonts}
+                  docFonts={docFonts}
+                  recentColors={recentColors}
+                  lastEdit={lastEdit}
+                  onReparse={() => void parsePage(page, true)}
+                  onRestartSidecar={restartSidecar}
+                  onApplyEdit={(req) => void applyTextEdit(req)}
+                  onUseColor={addRecentColor}
+                  onDistribute={(spans, targetStep, alignMode, distribute) => {
+                    setSpanSel({ page, ids: [] })
+                    void applyElement({
+                      type: 'distributeLines',
+                      pageIndex: page,
+                      spans,
+                      targetStep,
+                      alignMode,
+                      distribute
+                    })
+                  }}
+                  onNudge={(spans, dx, dy, eraseOnly) => void nudgeOrErase(spans, dx, dy, eraseOnly)}
+                />
+              </div>
             )}
           </>
         ) : (
@@ -618,6 +1114,42 @@ export default function App() {
           </div>
         )}
         {dragOver && <div className="drop-overlay">释放以打开 PDF</div>}
+        {searchOpen && hasDoc && (
+          <div className="search-bar">
+            <input
+              ref={searchInputRef}
+              type="text"
+              placeholder="查找文字（回车搜索）…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  if (e.shiftKey) stepSearch(-1)
+                  else if (searchMatches.length > 0 && searchMatches[0].text === searchQuery) stepSearch(1)
+                  else void runSearch(searchQuery)
+                }
+              }}
+            />
+            <span className="muted" style={{ fontSize: 11, minWidth: 36, textAlign: 'center' }}>
+              {searchMatches.length > 0 ? `${activeMatchIdx + 1}/${searchMatches.length}` : '0/0'}
+            </span>
+            <button onClick={() => void runSearch(searchQuery)}>搜索</button>
+            <button onClick={() => stepSearch(-1)} disabled={searchMatches.length === 0}>
+              ↑
+            </button>
+            <button onClick={() => stepSearch(1)} disabled={searchMatches.length === 0}>
+              ↓
+            </button>
+            <button
+              onClick={() => {
+                setSearchOpen(false)
+                setSearchMatches([])
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
       </main>
 
       <footer className="status">
@@ -660,6 +1192,18 @@ export default function App() {
           else if (r.kind === 'blank') void doBlank(r)
           else if (r.kind === 'pages') void doExtractPages(r.pages)
           else void doExportImages(r)
+        }}
+      />
+      <EditDialogs
+        state={editDialog}
+        fonts={fonts}
+        docFonts={docFonts}
+        pageCount={pageCount}
+        parsed={editDialog && 'pageIndex' in editDialog ? parsedPagesForDoc[editDialog.pageIndex] ?? null : null}
+        onCancel={() => setEditDialog(null)}
+        onSubmit={(payload) => {
+          setEditDialog(null)
+          void applyElement(payload)
         }}
       />
     </div>

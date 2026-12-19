@@ -1,14 +1,45 @@
-import type { ParseTextResult, SidecarStatus, TextSpan } from '@shared/ipc'
+import { useEffect, useState } from 'react'
+import type {
+  DocumentFont,
+  EditTextRequest,
+  ParseTextResult,
+  SidecarStatus,
+  SystemFont,
+  TextSpan
+} from '@shared/ipc'
+import FontPicker from './FontPicker'
+import ColorPicker from './ColorPicker'
+
+export interface LastEditInfo {
+  strategyUsed: 'strategy_a' | 'strategy_b'
+  fallbackUsed: boolean
+  fallbackReason: string
+  fontUsed: string
+}
 
 interface Props {
   sidecar: SidecarStatus | null
   pageIndex: number
   parsed: ParseTextResult | null
   loading: boolean
+  editing: boolean
   error: string | null
   selectedSpans: TextSpan[]
+  fonts: SystemFont[]
+  docFonts: DocumentFont[]
+  recentColors: string[]
+  lastEdit: LastEditInfo | null
   onReparse(): void
   onRestartSidecar(): void
+  onApplyEdit(req: EditTextRequest): void
+  onUseColor(color: string): void
+  onDistribute(
+    spans: TextSpan[],
+    targetStep: number | undefined,
+    alignMode: 'none' | 'left' | 'center' | 'right',
+    distribute: boolean
+  ): void
+  onNudge(spans: TextSpan[], dx: number, dy: number, eraseOnly?: boolean): void
 }
 
 export default function InspectorPanel({
@@ -16,15 +47,24 @@ export default function InspectorPanel({
   pageIndex,
   parsed,
   loading,
+  editing,
   error,
   selectedSpans,
+  fonts,
+  docFonts,
+  recentColors,
+  lastEdit,
   onReparse,
-  onRestartSidecar
+  onRestartSidecar,
+  onApplyEdit,
+  onUseColor,
+  onDistribute,
+  onNudge
 }: Props) {
   return (
     <aside className="inspector">
       <div className="inspector-head">
-        <strong>文本属性（只读）</strong>
+        <strong>文本属性与原位编辑</strong>
         <button onClick={onReparse} disabled={loading || sidecar?.state !== 'running'}>
           重新解析
         </button>
@@ -41,6 +81,18 @@ export default function InspectorPanel({
         </span>
       </div>
 
+      {lastEdit && (
+        <div className={'edit-badge ' + (lastEdit.fallbackUsed ? 'fallback' : 'direct')}>
+          <strong>
+            {lastEdit.fallbackUsed
+              ? '已使用兜底重绘（策略 B）'
+              : '原字体直接替换（策略 A）'}
+          </strong>
+          {lastEdit.fontUsed && <div>字体：{lastEdit.fontUsed}</div>}
+          {lastEdit.fallbackReason && <div className="muted">{lastEdit.fallbackReason}</div>}
+        </div>
+      )}
+
       {sidecar?.state !== 'running' && (
         <div className="inspector-warn">
           <div>Sidecar 状态：{sidecar?.state ?? '检测中'}</div>
@@ -54,64 +106,352 @@ export default function InspectorPanel({
       <div className="inspector-body">
         {selectedSpans.length === 0 ? (
           <p className="muted">
-            在左侧页面上点击或拖拽框选文字区域，可查看其坐标、字体、字号、颜色与旋转角度。
+            在左侧页面上点击或拖拽框选文字区域，可查看属性并直接原位修改。
             <br />
             <br />
-            当前为 P2.1–P2.2 只读解析阶段，暂不写回 PDF。
+            修改会压入撤销/重做栈，不会直接覆盖磁盘原文件。
           </p>
         ) : selectedSpans.length === 1 ? (
-          <SingleSpan span={selectedSpans[0]} />
+          <SingleSpanEditor
+            key={selectedSpans[0].id}
+            pageIndex={pageIndex}
+            span={selectedSpans[0]}
+            allSpans={parsed?.spans ?? []}
+            fonts={fonts}
+            docFonts={docFonts}
+            recentColors={recentColors}
+            disabled={editing || sidecar?.state !== 'running'}
+            onApplyEdit={onApplyEdit}
+            onUseColor={onUseColor}
+            onNudge={onNudge}
+          />
         ) : (
-          <MultiSpan spans={selectedSpans} />
+          <MultiSpan
+            spans={selectedSpans}
+            disabled={editing || sidecar?.state !== 'running'}
+            onDistribute={onDistribute}
+            onNudge={onNudge}
+          />
         )}
       </div>
     </aside>
   )
 }
 
-function SingleSpan({ span }: { span: TextSpan }) {
+/** 按基线分组为行（误差 3pt 内视为同一行），返回升序行信息 */
+function groupLines(spans: TextSpan[]): { y: number; top: number; bottom: number }[] {
+  const sorted = [...spans].sort((a, b) => a.origin[1] - b.origin[1])
+  const lines: { y: number; top: number; bottom: number }[] = []
+  for (const s of sorted) {
+    const last = lines[lines.length - 1]
+    if (last && Math.abs(s.origin[1] - last.y) < 3) {
+      last.top = Math.min(last.top, s.bbox[1])
+      last.bottom = Math.max(last.bottom, s.bbox[3])
+    } else {
+      lines.push({ y: s.origin[1], top: s.bbox[1], bottom: s.bbox[3] })
+    }
+  }
+  return lines
+}
+
+function measureLineGaps(
+  allSpans: TextSpan[],
+  target: TextSpan
+): { prevStep: number | null; prevGap: number | null; nextStep: number | null; nextGap: number | null; medianStep: number | null } {
+  const lines = groupLines(allSpans)
+  const idx = lines.findIndex((l) => Math.abs(l.y - target.origin[1]) < 3)
+  const steps: number[] = []
+  for (let i = 1; i < lines.length; i++) {
+    const st = lines[i].y - lines[i - 1].y
+    if (st >= 6 && st <= 60) steps.push(st)
+  }
+  steps.sort((a, b) => a - b)
+  const medianStep = steps.length ? Number(steps[Math.floor(steps.length / 2)].toFixed(2)) : null
+  const cur = idx >= 0 ? lines[idx] : null
+  const prev = idx > 0 ? lines[idx - 1] : null
+  const next = idx >= 0 && idx < lines.length - 1 ? lines[idx + 1] : null
+  return {
+    prevStep: cur && prev ? Number((cur.y - prev.y).toFixed(2)) : null,
+    prevGap: cur && prev ? Number((cur.top - prev.bottom).toFixed(2)) : null,
+    nextStep: cur && next ? Number((next.y - cur.y).toFixed(2)) : null,
+    nextGap: cur && next ? Number((next.top - cur.bottom).toFixed(2)) : null,
+    medianStep
+  }
+}
+
+function SingleSpanEditor({
+  pageIndex,
+  span,
+  allSpans,
+  fonts,
+  docFonts,
+  recentColors,
+  disabled,
+  onApplyEdit,
+  onUseColor,
+  onNudge
+}: {
+  pageIndex: number
+  span: TextSpan
+  allSpans: TextSpan[]
+  fonts: SystemFont[]
+  docFonts: DocumentFont[]
+  recentColors: string[]
+  disabled: boolean
+  onApplyEdit(req: EditTextRequest): void
+  onUseColor(c: string): void
+  onNudge(spans: TextSpan[], dx: number, dy: number, eraseOnly?: boolean): void
+}) {
+  const [text, setText] = useState(span.text)
+  const [size, setSize] = useState(span.size)
+  const [color, setColor] = useState(span.color)
+  const [preferredFontPath, setPreferredFontPath] = useState('')
+  const [forceFallback, setForceFallback] = useState(false)
+  const lineInfo = measureLineGaps(allSpans, span)
+
+  useEffect(() => {
+    setText(span.text)
+    setSize(span.size)
+    setColor(span.color)
+  }, [span.id, span.text, span.size, span.color])
+
   return (
-    <dl className="prop-list">
-      <dt>文本</dt>
-      <dd className="prop-text">{span.text}</dd>
-      <dt>字体</dt>
-      <dd>{span.font || '—'}</dd>
-      <dt>字号</dt>
-      <dd>{span.size} pt</dd>
-      <dt>颜色</dt>
-      <dd className="prop-color">
-        <span className="swatch" style={{ background: span.color }} />
-        <code>{span.color}</code>
-      </dd>
-      <dt>旋转</dt>
-      <dd>{span.rotation}°</dd>
-      <dt>bbox</dt>
-      <dd>
-        <code>[{span.bbox.join(', ')}]</code>
-      </dd>
-      <dt>origin</dt>
-      <dd>
-        <code>[{span.origin.join(', ')}]</code>
-      </dd>
-      <dt>索引</dt>
-      <dd>
-        <code>
-          B{span.blockIndex} · L{span.lineIndex} · S{span.spanIndex}
-        </code>
-      </dd>
-      <dt>flags</dt>
-      <dd>
-        <code>{span.flags}</code>
-      </dd>
-    </dl>
+    <div className="span-editor">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          onApplyEdit({
+            pageIndex,
+            bbox: span.bbox,
+            origin: span.origin,
+            originalText: span.text,
+            newText: text,
+            font: span.font,
+            size,
+            color,
+            rotation: span.rotation,
+            preferredFontPath: preferredFontPath || null,
+            forceFallback
+          })
+        }}
+      >
+        <div className="field-label">新文本（留空可擦除）</div>
+        <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="field-row">
+          <label>
+            字号
+            <input
+              type="number"
+              step="any"
+              min={1}
+              max={200}
+              value={size}
+              onChange={(e) => setSize(Number(e.target.value))}
+              style={{ width: 68 }}
+            />
+          </label>
+          <label>
+            颜色
+            <ColorPicker
+              value={color}
+              recentColors={recentColors}
+              onChange={(c) => {
+                setColor(c)
+                onUseColor(c)
+              }}
+            />
+          </label>
+        </div>
+        {(fonts.length > 0 || docFonts.length > 0) && (
+          <FontPicker
+            label={`字体（系统 ${fonts.length} 种）`}
+            value={preferredFontPath}
+            fonts={fonts}
+            docFonts={docFonts}
+            onChange={setPreferredFontPath}
+          />
+        )}
+        <label className="field-check">
+          <input
+            type="checkbox"
+            checked={forceFallback}
+            onChange={(e) => setForceFallback(e.target.checked)}
+          />
+          强制使用系统字体兜底重绘（策略 B）
+        </label>
+        <div className="field-row">
+          <button type="submit" className="primary" style={{ flex: 1 }} disabled={disabled}>
+            应用原位修改
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            title="删除选中文本（快捷键 Delete）"
+            onClick={() => onNudge([span], 0, 0, true)}
+          >
+            擦除
+          </button>
+        </div>
+        <div className="muted" style={{ fontSize: 11 }}>
+          快捷键：方向键微调 ±1pt（Shift ±5pt），Delete 擦除
+        </div>
+      </form>
+
+      <hr className="sep" />
+
+      <dl className="prop-list">
+        <dt>原字体</dt>
+        <dd>{span.font || '—'}</dd>
+        <dt>旋转</dt>
+        <dd>{span.rotation}°</dd>
+        <dt>bbox</dt>
+        <dd>
+          <code>[{span.bbox.join(', ')}]</code>
+        </dd>
+        <dt>origin</dt>
+        <dd>
+          <code>[{span.origin.join(', ')}]</code>
+        </dd>
+        <dt>索引</dt>
+        <dd>
+          <code>
+            B{span.blockIndex} · L{span.lineIndex} · S{span.spanIndex}
+          </code>
+        </dd>
+        <dt>距上行</dt>
+        <dd>
+          {lineInfo.prevStep !== null
+            ? `基线 ${lineInfo.prevStep}pt（空隙 ${lineInfo.prevGap}pt）`
+            : '首行'}
+        </dd>
+        <dt>距下行</dt>
+        <dd>
+          {lineInfo.nextStep !== null
+            ? `基线 ${lineInfo.nextStep}pt（空隙 ${lineInfo.nextGap}pt）`
+            : '末行'}
+        </dd>
+        <dt>中位行距</dt>
+        <dd>{lineInfo.medianStep !== null ? `${lineInfo.medianStep}pt` : '—'}</dd>
+      </dl>
+    </div>
   )
 }
 
-function MultiSpan({ spans }: { spans: TextSpan[] }) {
+function MultiSpan({
+  spans,
+  disabled,
+  onDistribute,
+  onNudge
+}: {
+  spans: TextSpan[]
+  disabled: boolean
+  onDistribute(
+    spans: TextSpan[],
+    targetStep: number | undefined,
+    alignMode: 'none' | 'left' | 'center' | 'right',
+    distribute: boolean
+  ): void
+  onNudge(spans: TextSpan[], dx: number, dy: number, eraseOnly?: boolean): void
+}) {
+  const sorted = [...spans].sort((a, b) => a.origin[1] - b.origin[1])
+  const selectedLines = groupLines(sorted)
+  const pairwiseGaps: string[] = []
+  for (let i = 1; i < selectedLines.length; i++) {
+    const dy = (selectedLines[i].y - selectedLines[i - 1].y).toFixed(2)
+    pairwiseGaps.push(`${i}→${i + 1}: ${dy}pt`)
+  }
+  const avgStep =
+    selectedLines.length >= 2
+      ? Number(
+          (
+            (selectedLines[selectedLines.length - 1].y - selectedLines[0].y) /
+            (selectedLines.length - 1)
+          ).toFixed(2)
+        )
+      : 14
+  const [step, setStep] = useState(avgStep > 1 ? avgStep : 14)
+  const [alignLeft, setAlignLeft] = useState(true)
+
+  useEffect(() => {
+    if (avgStep > 1) setStep(avgStep)
+  }, [avgStep, spans.length])
+
   return (
     <div>
       <div className="muted" style={{ marginBottom: 8 }}>
         已选中 {spans.length} 个文本片段
+      </div>
+      <div className="edit-badge direct" style={{ margin: '0 0 10px 0' }}>
+        <strong>一键等距排布 / 统一行距</strong>
+        {pairwiseGaps.length > 0 && (
+          <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>
+            各行基线间距：{pairwiseGaps.join(' · ')}
+          </div>
+        )}
+        <div className="field-row" style={{ marginTop: 4 }}>
+          <label>
+            统一行距(pt)
+            <input
+              type="number"
+              step="any"
+              min={1}
+              value={step}
+              onChange={(e) => setStep(Number(e.target.value))}
+              style={{ width: 64 }}
+            />
+          </label>
+        </div>
+        <label className="field-check" style={{ marginTop: 4 }}>
+          <input
+            type="checkbox"
+            checked={alignLeft}
+            onChange={(e) => setAlignLeft(e.target.checked)}
+          />
+          同时左对齐到最左侧 X
+        </label>
+        <button
+          type="button"
+          className="primary"
+          disabled={disabled}
+          style={{ marginTop: 6 }}
+          onClick={() => onDistribute(sorted, step, alignLeft ? 'left' : 'none', true)}
+        >
+          一键统一行距
+        </button>
+        <div className="field-row" style={{ marginTop: 6, gap: 4 }}>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onDistribute(sorted, undefined, 'left', false)}
+          >
+            左对齐
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onDistribute(sorted, undefined, 'center', false)}
+          >
+            居中
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onDistribute(sorted, undefined, 'right', false)}
+          >
+            右对齐
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            title="删除所选文字（快捷键 Delete）"
+            onClick={() => onNudge(sorted, 0, 0, true)}
+          >
+            擦除
+          </button>
+        </div>
+        <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+          方向键微调 ±1pt（Shift ±5pt），Delete 擦除
+        </div>
       </div>
       <div className="prop-text" style={{ marginBottom: 10 }}>
         {spans.map((s) => s.text).join(' ')}
@@ -124,9 +464,7 @@ function MultiSpan({ spans }: { spans: TextSpan[] }) {
             <span className="muted">{s.size}pt</span>
           </div>
         ))}
-        {spans.length > 40 && (
-          <div className="muted">其余 {spans.length - 40} 项已省略</div>
-        )}
+        {spans.length > 40 && <div className="muted">其余 {spans.length - 40} 项已省略</div>}
       </div>
     </div>
   )

@@ -14,10 +14,17 @@ const api: PdfWorkstationApi = {
     }
   },
   parsePageText: (bytes, pageIndex) => ipcRenderer.invoke(C.sidecarParseText, bytes, pageIndex),
+  listSystemFonts: () => ipcRenderer.invoke(C.sidecarFonts),
+  listDocumentFonts: (bytes) => ipcRenderer.invoke(C.sidecarDocFonts, bytes),
+  searchText: (bytes, query) => ipcRenderer.invoke(C.sidecarSearch, bytes, query),
+  editText: (bytes, payload) => ipcRenderer.invoke(C.sidecarEditText, bytes, payload),
+  addElement: (bytes, payload, image) =>
+    ipcRenderer.invoke(C.sidecarAddElement, bytes, payload, image),
 
   getPathForFile: (file) => webUtils.getPathForFile(file),
   openPdfDialog: () => ipcRenderer.invoke(C.fileOpenDialog),
   readPdf: (path) => ipcRenderer.invoke(C.fileRead, path),
+  saveFile: (path, bytes) => ipcRenderer.invoke(C.fileSave, path, bytes),
   saveAs: (bytes, name) => ipcRenderer.invoke(C.fileSaveAs, bytes, name),
   overwrite: (path, bytes) => ipcRenderer.invoke(C.fileOverwrite, path, bytes),
   recentList: () => ipcRenderer.invoke(C.recentList),

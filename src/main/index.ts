@@ -1,6 +1,16 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
-import { IpcChannels, type ParseTextResult, type Result } from '@shared/ipc'
+import {
+  IpcChannels,
+  type DocumentFont,
+  type EditTextRequest,
+  type EditTextResult,
+  type ElementPayload,
+  type ParseTextResult,
+  type Result,
+  type SearchMatch,
+  type SystemFont
+} from '@shared/ipc'
 import { registerPdfIpc } from './ipc'
 import { sidecar } from './sidecar'
 
@@ -38,6 +48,58 @@ function registerIpc(): void {
     async (_e, bytes: Uint8Array, pageIndex: number): Promise<Result<ParseTextResult>> => {
       try {
         return { ok: true, data: await sidecar.parsePageText(bytes, pageIndex) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(IpcChannels.sidecarFonts, async (): Promise<Result<SystemFont[]>> => {
+    try {
+      return { ok: true, data: await sidecar.listSystemFonts() }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message || String(e) }
+    }
+  })
+  ipcMain.handle(
+    IpcChannels.sidecarDocFonts,
+    async (_e, bytes: Uint8Array): Promise<Result<DocumentFont[]>> => {
+      try {
+        return { ok: true, data: await sidecar.listDocumentFonts(bytes) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarSearch,
+    async (_e, bytes: Uint8Array, query: string): Promise<Result<SearchMatch[]>> => {
+      try {
+        return { ok: true, data: await sidecar.searchText(bytes, query) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarEditText,
+    async (_e, bytes: Uint8Array, payload: EditTextRequest): Promise<Result<EditTextResult>> => {
+      try {
+        return { ok: true, data: await sidecar.editText(bytes, payload) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarAddElement,
+    async (
+      _e,
+      bytes: Uint8Array,
+      payload: ElementPayload,
+      image?: { name: string; mime: string; bytes: Uint8Array }
+    ): Promise<Result<Uint8Array>> => {
+      try {
+        return { ok: true, data: await sidecar.addElement(bytes, payload, image) }
       } catch (e) {
         return { ok: false, error: (e as Error).message || String(e) }
       }

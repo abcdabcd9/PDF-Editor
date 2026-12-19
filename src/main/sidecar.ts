@@ -4,7 +4,17 @@ import { randomBytes } from 'crypto'
 import { existsSync } from 'fs'
 import { createServer } from 'net'
 import { join } from 'path'
-import { IpcChannels, type ParseTextResult, type SidecarStatus } from '../shared/ipc'
+import {
+  IpcChannels,
+  type DocumentFont,
+  type EditTextRequest,
+  type EditTextResult,
+  type ElementPayload,
+  type ParseTextResult,
+  type SearchMatch,
+  type SidecarStatus,
+  type SystemFont
+} from '../shared/ipc'
 
 const HEALTH_TIMEOUT_MS = 15_000
 const HEALTH_POLL_MS = 200
@@ -325,6 +335,124 @@ class SidecarManager {
     }
 
     return (await res.json()) as ParseTextResult
+  }
+
+  public async listSystemFonts(): Promise<SystemFont[]> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error(`Python Sidecar 未就绪（当前状态：${this.status.state}）`)
+    }
+    const res = await fetch(`http://127.0.0.1:${this.port}/v1/fonts`, {
+      headers: { 'X-Sidecar-Token': this.token },
+      signal: AbortSignal.timeout(5000)
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as { fonts: SystemFont[] }
+    return data.fonts
+  }
+
+  public async listDocumentFonts(bytes: Uint8Array): Promise<DocumentFont[]> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error(`Python Sidecar 未就绪（当前状态：${this.status.state}）`)
+    }
+    const form = new FormData()
+    form.append('file', new Blob([bytes.slice()], { type: 'application/pdf' }), 'doc.pdf')
+    const res = await fetch(`http://127.0.0.1:${this.port}/v1/pdf/doc-fonts`, {
+      method: 'POST',
+      headers: { 'X-Sidecar-Token': this.token },
+      body: form,
+      signal: AbortSignal.timeout(15_000)
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as { fonts: DocumentFont[] }
+    return data.fonts
+  }
+
+  public async searchText(bytes: Uint8Array, query: string): Promise<SearchMatch[]> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error(`Python Sidecar 未就绪（当前状态：${this.status.state}）`)
+    }
+    const form = new FormData()
+    form.append('file', new Blob([bytes.slice()], { type: 'application/pdf' }), 'doc.pdf')
+    form.append('query', query)
+    const res = await fetch(`http://127.0.0.1:${this.port}/v1/pdf/search`, {
+      method: 'POST',
+      headers: { 'X-Sidecar-Token': this.token },
+      body: form,
+      signal: AbortSignal.timeout(15_000)
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as { matches: SearchMatch[] }
+    return data.matches
+  }
+
+  public async editText(bytes: Uint8Array, payload: EditTextRequest): Promise<EditTextResult> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error(`Python Sidecar 未就绪（当前状态：${this.status.state}）`)
+    }
+    const form = new FormData()
+    form.append('file', new Blob([bytes.slice()], { type: 'application/pdf' }), 'doc.pdf')
+    form.append('payload', JSON.stringify(payload))
+
+    const res = await fetch(`http://127.0.0.1:${this.port}/v1/pdf/edit-text`, {
+      method: 'POST',
+      headers: { 'X-Sidecar-Token': this.token },
+      body: form,
+      signal: AbortSignal.timeout(30_000)
+    })
+
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`
+      try {
+        const err = (await res.json()) as { code?: string; message?: string }
+        if (err.message) msg = `${err.code ? `[${err.code}] ` : ''}${err.message}`
+      } catch {
+        /* ignore */
+      }
+      throw new Error(msg)
+    }
+
+    const out = new Uint8Array(await res.arrayBuffer())
+    const strategy = (res.headers.get('X-Edit-Strategy') as 'strategy_a' | 'strategy_b') || 'strategy_b'
+    const fallbackUsed = res.headers.get('X-Fallback-Used') === 'true'
+    const fallbackReason = decodeURIComponent(res.headers.get('X-Fallback-Reason') || '')
+    const fontUsed = decodeURIComponent(res.headers.get('X-Font-Used') || '')
+    return { bytes: out, strategyUsed: strategy, fallbackUsed, fallbackReason, fontUsed }
+  }
+
+  public async addElement(
+    bytes: Uint8Array,
+    payload: ElementPayload,
+    image?: { name: string; mime: string; bytes: Uint8Array }
+  ): Promise<Uint8Array> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error(`Python Sidecar 未就绪（当前状态：${this.status.state}）`)
+    }
+    const form = new FormData()
+    form.append('file', new Blob([bytes.slice()], { type: 'application/pdf' }), 'doc.pdf')
+    form.append('payload', JSON.stringify(payload))
+    if (image) {
+      form.append('image', new Blob([image.bytes.slice()], { type: image.mime }), image.name)
+    }
+
+    const res = await fetch(`http://127.0.0.1:${this.port}/v1/pdf/add-element`, {
+      method: 'POST',
+      headers: { 'X-Sidecar-Token': this.token },
+      body: form,
+      signal: AbortSignal.timeout(30_000)
+    })
+
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`
+      try {
+        const err = (await res.json()) as { code?: string; message?: string }
+        if (err.message) msg = `${err.code ? `[${err.code}] ` : ''}${err.message}`
+      } catch {
+        /* ignore */
+      }
+      throw new Error(msg)
+    }
+
+    return new Uint8Array(await res.arrayBuffer())
   }
 }
 

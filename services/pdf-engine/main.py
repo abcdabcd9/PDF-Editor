@@ -4,16 +4,26 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import math
 import os
 import signal
 from typing import Any
+from urllib.parse import quote
 
 import pymupdf
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 import uvicorn
+
+from editor import (
+    add_element,
+    edit_text_in_place,
+    list_document_fonts,
+    list_system_fonts,
+    search_document_text,
+)
 
 SERVICE_NAME = "ues-pdf-engine"
 SERVICE_VERSION = "0.1.0"
@@ -184,6 +194,121 @@ async def parse_text(
             rotation=int(page.rotation),
             spans=spans,
         )
+    finally:
+        doc.close()
+
+
+@app.get("/v1/fonts", dependencies=[Depends(verify_token)])
+async def get_fonts() -> dict[str, Any]:
+    return {"fonts": list_system_fonts()}
+
+
+@app.post("/v1/pdf/doc-fonts", dependencies=[Depends(verify_token)])
+async def doc_fonts_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        return {"fonts": list_document_fonts(doc)}
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/search", dependencies=[Depends(verify_token)])
+async def search_endpoint(
+    file: UploadFile = File(...),
+    query: str = Form(...),
+) -> dict[str, Any]:
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        return {"matches": search_document_text(doc, query)}
+    finally:
+        doc.close()
+
+
+def _open_pdf_checked(data: bytes) -> pymupdf.Document:
+    if len(data) > MAX_FILE_BYTES:
+        raise ApiError(413, "FILE_TOO_LARGE", f"文件超过 {MAX_FILE_BYTES // (1024 * 1024)}MB 限制")
+    try:
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    except Exception as exc:
+        raise ApiError(400, "INVALID_PDF", f"无法解析 PDF：{exc}") from exc
+    if doc.is_encrypted:
+        doc.close()
+        raise ApiError(400, "ENCRYPTED_PDF", "PDF 已加密，当前版本暂不支持编辑")
+    return doc
+
+
+@app.post("/v1/pdf/edit-text", dependencies=[Depends(verify_token)])
+async def edit_text_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form(...),
+) -> Response:
+    try:
+        req_data = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        meta = edit_text_in_place(doc, req_data)
+        try:
+            doc.subset_fonts()
+        except Exception:
+            pass
+        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={
+                "X-Edit-Strategy": meta["strategyUsed"],
+                "X-Fallback-Used": meta["fallbackUsed"],
+                "X-Fallback-Reason": quote(meta["fallbackReason"], safe=""),
+                "X-Font-Used": quote(meta["fontUsed"], safe=""),
+            },
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        code, _, detail = msg.partition(":")
+        raise ApiError(400, code or "BAD_REQUEST", detail or msg) from exc
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/add-element", dependencies=[Depends(verify_token)])
+async def add_element_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form(...),
+    image: UploadFile | None = File(default=None),
+) -> Response:
+    try:
+        req_data = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+
+    data = await file.read()
+    img_bytes = await image.read() if image is not None else None
+    doc = _open_pdf_checked(data)
+    try:
+        add_element(doc, req_data, img_bytes)
+        try:
+            doc.subset_fonts()
+        except Exception:
+            pass
+        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={
+                "X-Edit-Strategy": "element",
+                "X-Fallback-Used": "false",
+            },
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        code, _, detail = msg.partition(":")
+        raise ApiError(400, code or "BAD_REQUEST", detail or msg) from exc
     finally:
         doc.close()
 
