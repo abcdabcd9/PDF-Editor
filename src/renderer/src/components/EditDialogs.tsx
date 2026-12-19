@@ -456,7 +456,7 @@ function ShiftContentForm({
   const body = detectBodyDefaults(parsed)
   const [deltaY, setDeltaY] = useState(auto.lineHeight)
   const [deltaEdited, setDeltaEdited] = useState(false)
-  const [extendPage, setExtendPage] = useState(true)
+  const [overflowMode, setOverflowMode] = useState<'flow' | 'extend' | 'clip'>('flow')
   const [newText, setNewText] = useState('')
   const [size, setSize] = useState(auto.size)
   const [color, setColor] = useState(auto.color)
@@ -494,7 +494,10 @@ function ShiftContentForm({
           pageIndex,
           splitY,
           deltaY: effectiveDeltaY,
-          extendPage,
+          extendPage: overflowMode === 'extend',
+          overflowMode,
+          topMargin: 36,
+          bottomMargin: 36,
           insertText: newText.trim()
             ? {
                 text: newText,
@@ -665,14 +668,35 @@ function ShiftContentForm({
           onChange={setFontPath}
         />
       )}
-      <label className="field-check">
-        <input
-          type="checkbox"
-          checked={extendPage}
-          onChange={(e) => setExtendPage(e.target.checked)}
-        />
-        下移超出页底时自动增加页面高度（避免裁切底部内容）
-      </label>
+      <div className="field-col">
+        <span>页底溢出处理方式</span>
+        <div className="field-row" style={{ gap: 10 }}>
+          <label className="field-check">
+            <input
+              type="radio"
+              checked={overflowMode === 'flow'}
+              onChange={() => setOverflowMode('flow')}
+            />
+            流式顺延到下一页（保持原页高）
+          </label>
+          <label className="field-check">
+            <input
+              type="radio"
+              checked={overflowMode === 'extend'}
+              onChange={() => setOverflowMode('extend')}
+            />
+            增高当前页
+          </label>
+          <label className="field-check">
+            <input
+              type="radio"
+              checked={overflowMode === 'clip'}
+              onChange={() => setOverflowMode('clip')}
+            />
+            直接裁切
+          </label>
+        </div>
+      </div>
       <Actions onCancel={onCancel} />
     </form>
   )

@@ -6,12 +6,17 @@ import { createServer } from 'net'
 import { join } from 'path'
 import {
   IpcChannels,
+  type CompressResult,
   type DocumentFont,
   type EditTextRequest,
   type EditTextResult,
   type ElementPayload,
+  type OcrResult,
   type ParseTextResult,
+  type PdfMetadata,
+  type PreprocessOptions,
   type SearchMatch,
+  type SecurityOptions,
   type SidecarStatus,
   type SystemFont
 } from '../shared/ipc'
@@ -162,6 +167,8 @@ class SidecarManager {
       state: 'running',
       version: ready.version,
       pymupdfVersion: ready.pymupdfVersion,
+      ocrAvailable: ready.ocrAvailable,
+      cv2Available: ready.cv2Available,
       pid: ready.pid ?? child.pid,
       port
     }
@@ -173,7 +180,13 @@ class SidecarManager {
   private async waitForHealth(
     port: number,
     child: ChildProcess
-  ): Promise<{ version?: string; pymupdfVersion?: string; pid?: number } | null> {
+  ): Promise<{
+    version?: string
+    pymupdfVersion?: string
+    ocrAvailable?: boolean
+    cv2Available?: boolean
+    pid?: number
+  } | null> {
     const deadline = Date.now() + HEALTH_TIMEOUT_MS
     while (Date.now() < deadline) {
       if (child.exitCode !== null || this.shuttingDown) return null
@@ -184,9 +197,13 @@ class SidecarManager {
     return null
   }
 
-  private async fetchHealth(
-    port: number
-  ): Promise<{ version?: string; pymupdfVersion?: string; pid?: number } | null> {
+  private async fetchHealth(port: number): Promise<{
+    version?: string
+    pymupdfVersion?: string
+    ocrAvailable?: boolean
+    cv2Available?: boolean
+    pid?: number
+  } | null> {
     try {
       const r = await fetch(`http://127.0.0.1:${port}/health`, {
         signal: AbortSignal.timeout(2000)
@@ -196,6 +213,8 @@ class SidecarManager {
         ok?: boolean
         version?: string
         pymupdfVersion?: string
+        ocrAvailable?: boolean
+        cv2Available?: boolean
         pid?: number
       }
       return d.ok ? d : null
@@ -452,6 +471,135 @@ class SidecarManager {
       throw new Error(msg)
     }
 
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
+  private async postPdfForm(
+    path: string,
+    bytes: Uint8Array,
+    fields: Record<string, string>,
+    timeoutMs: number
+  ): Promise<Response> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error(`Python Sidecar 未就绪（当前状态：${this.status.state}）`)
+    }
+    const form = new FormData()
+    form.append('file', new Blob([bytes.slice()], { type: 'application/pdf' }), 'doc.pdf')
+    for (const [k, v] of Object.entries(fields)) form.append(k, v)
+    const res = await fetch(`http://127.0.0.1:${this.port}${path}`, {
+      method: 'POST',
+      headers: { 'X-Sidecar-Token': this.token },
+      body: form,
+      signal: AbortSignal.timeout(timeoutMs)
+    })
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`
+      try {
+        const err = (await res.json()) as { code?: string; message?: string }
+        if (err.message) msg = `${err.code ? `[${err.code}] ` : ''}${err.message}`
+      } catch {
+        /* ignore */
+      }
+      throw new Error(msg)
+    }
+    return res
+  }
+
+  public async runOcr(
+    bytes: Uint8Array,
+    pages: number[] | 'all',
+    dpi = 180
+  ): Promise<OcrResult> {
+    const res = await this.postPdfForm(
+      '/v1/pdf/ocr',
+      bytes,
+      { payload: JSON.stringify({ pages, dpi }) },
+      180_000
+    )
+    return {
+      bytes: new Uint8Array(await res.arrayBuffer()),
+      pagesProcessed: Number(res.headers.get('X-OCR-Pages') || 0),
+      linesDetected: Number(res.headers.get('X-OCR-Lines') || 0),
+      avgConfidence: Number(res.headers.get('X-OCR-Confidence') || 0)
+    }
+  }
+
+  public async preprocessPdf(bytes: Uint8Array, opts: PreprocessOptions): Promise<Uint8Array> {
+    const res = await this.postPdfForm(
+      '/v1/pdf/preprocess',
+      bytes,
+      { payload: JSON.stringify(opts) },
+      120_000
+    )
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
+  public async redactPdf(
+    bytes: Uint8Array,
+    pageIndex: number,
+    boxes: [number, number, number, number][],
+    color = '#000000'
+  ): Promise<Uint8Array> {
+    const res = await this.postPdfForm(
+      '/v1/pdf/redact',
+      bytes,
+      { payload: JSON.stringify({ pageIndex, boxes, color }) },
+      30_000
+    )
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
+  public async applySecurity(bytes: Uint8Array, opts: SecurityOptions): Promise<Uint8Array> {
+    const res = await this.postPdfForm(
+      '/v1/pdf/security',
+      bytes,
+      { payload: JSON.stringify(opts) },
+      30_000
+    )
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
+  public async compressPdf(
+    bytes: Uint8Array,
+    level: 'low' | 'medium' | 'high'
+  ): Promise<CompressResult> {
+    const res = await this.postPdfForm(
+      '/v1/pdf/compress',
+      bytes,
+      { payload: JSON.stringify({ level }) },
+      60_000
+    )
+    const out = new Uint8Array(await res.arrayBuffer())
+    return {
+      bytes: out,
+      origSize: Number(res.headers.get('X-Orig-Size') || bytes.length),
+      newSize: Number(res.headers.get('X-New-Size') || out.length),
+      imagesCompressed: Number(res.headers.get('X-Images-Compressed') || 0)
+    }
+  }
+
+  public async readMetadata(bytes: Uint8Array): Promise<PdfMetadata> {
+    const res = await this.postPdfForm('/v1/pdf/metadata/read', bytes, {}, 15_000)
+    return (await res.json()) as PdfMetadata
+  }
+
+  public async writeMetadata(bytes: Uint8Array, meta: Partial<PdfMetadata>): Promise<Uint8Array> {
+    const res = await this.postPdfForm(
+      '/v1/pdf/metadata/write',
+      bytes,
+      { payload: JSON.stringify(meta) },
+      30_000
+    )
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
+  public async exportText(bytes: Uint8Array, fmt: 'txt' | 'md' | 'html'): Promise<string> {
+    const res = await this.postPdfForm('/v1/pdf/export-text', bytes, { fmt }, 30_000)
+    return res.text()
+  }
+
+  public async convertPdfToDocx(bytes: Uint8Array): Promise<Uint8Array> {
+    const res = await this.postPdfForm('/v1/pdf/to-docx', bytes, {}, 120_000)
     return new Uint8Array(await res.arrayBuffer())
   }
 }

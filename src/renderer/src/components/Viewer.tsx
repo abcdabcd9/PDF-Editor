@@ -17,6 +17,7 @@ interface Props {
   parsedPages?: Record<number, ParseTextResult>
   selectedSpanPage?: number
   selectedSpanIds?: Set<string>
+  selectedSpanByPage?: Record<number, Set<string>>
   onSelectSpans?(pageIndex: number, ids: string[], add: boolean): void
   onPlaceText?(pageIndex: number, x: number, y: number): void
   onPlaceNote?(pageIndex: number, x: number, y: number): void
@@ -39,6 +40,7 @@ export default function Viewer({
   parsedPages,
   selectedSpanPage,
   selectedSpanIds,
+  selectedSpanByPage,
   onSelectSpans,
   onPlaceText,
   onPlaceNote,
@@ -192,7 +194,10 @@ export default function Viewer({
                 parsed={parsed}
                 scale={scale}
                 tool={editTool}
-                selectedIds={selectedSpanPage === i && selectedSpanIds ? selectedSpanIds : new Set()}
+                selectedIds={
+                  selectedSpanByPage?.[i] ??
+                  (selectedSpanPage === i && selectedSpanIds ? selectedSpanIds : new Set())
+                }
                 onSelect={(ids, add) => onSelectSpans(i, ids, add)}
                 onPlaceText={(x, y) => onPlaceText?.(i, x, y)}
                 onPlaceNote={(x, y) => onPlaceNote?.(i, x, y)}

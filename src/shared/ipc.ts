@@ -12,6 +12,18 @@ export const IpcChannels = {
   sidecarSearch: 'sidecar:search',
   sidecarEditText: 'sidecar:editText',
   sidecarAddElement: 'sidecar:addElement',
+  // P3
+  sidecarOcr: 'sidecar:ocr',
+  sidecarPreprocess: 'sidecar:preprocess',
+  sidecarRedact: 'sidecar:redact',
+  sidecarSecurity: 'sidecar:security',
+  sidecarCompress: 'sidecar:compress',
+  sidecarMetaRead: 'sidecar:metaRead',
+  sidecarMetaWrite: 'sidecar:metaWrite',
+  sidecarExportText: 'sidecar:exportText',
+  convertStatus: 'convert:status',
+  convertToPdf: 'convert:toPdf',
+  convertFromPdf: 'convert:fromPdf',
   // P1
   fileOpenDialog: 'file:openDialog',
   fileRead: 'file:read',
@@ -36,8 +48,67 @@ export interface SidecarStatus {
   message?: string
   version?: string
   pymupdfVersion?: string
+  ocrAvailable?: boolean
+  cv2Available?: boolean
   pid?: number
   port?: number
+}
+
+export interface LibreOfficeStatus {
+  available: boolean
+  path?: string
+  version?: string
+  installHint?: string
+}
+
+export interface OcrResult {
+  bytes: Uint8Array
+  pagesProcessed: number
+  linesDetected: number
+  avgConfidence: number
+}
+
+export interface PreprocessOptions {
+  pages: number[] | 'all'
+  deskew: boolean
+  removeShadow: boolean
+  removeWatermark: boolean
+  watermarkThreshold?: number
+  dpi?: number
+}
+
+export interface SecurityOptions {
+  mode: 'encrypt' | 'decrypt'
+  password?: string
+  currentPassword?: string
+  userPassword?: string
+  ownerPassword?: string
+  allowPrint?: boolean
+  allowCopy?: boolean
+  allowModify?: boolean
+  allowAnnotate?: boolean
+}
+
+export interface CompressResult {
+  bytes: Uint8Array
+  origSize: number
+  newSize: number
+  imagesCompressed: number
+}
+
+export interface PdfMetadata {
+  title: string
+  author: string
+  subject: string
+  keywords: string
+  creator: string
+  producer: string
+  hasXmp?: boolean
+  pageCount?: number
+  isEncrypted?: boolean
+  clearAll?: boolean
+  clearXmp?: boolean
+  clearAnnots?: boolean
 }
 
 export interface TextSpan {
@@ -188,6 +259,9 @@ export type ElementPayload =
       splitY: number
       deltaY: number
       extendPage?: boolean
+      overflowMode?: 'flow' | 'extend' | 'clip'
+      topMargin?: number
+      bottomMargin?: number
       insertText?: {
         text: string
         x: number
@@ -270,6 +344,30 @@ export interface PdfWorkstationApi {
     payload: ElementPayload,
     image?: { name: string; mime: string; bytes: Uint8Array }
   ): Promise<Result<Uint8Array>>
+  // P3
+  runOcr(bytes: Uint8Array, pages: number[] | 'all', dpi?: number): Promise<Result<OcrResult>>
+  preprocessPdf(bytes: Uint8Array, opts: PreprocessOptions): Promise<Result<Uint8Array>>
+  redactPdf(
+    bytes: Uint8Array,
+    pageIndex: number,
+    boxes: [number, number, number, number][],
+    color?: string
+  ): Promise<Result<Uint8Array>>
+  applySecurity(bytes: Uint8Array, opts: SecurityOptions): Promise<Result<Uint8Array>>
+  compressPdf(
+    bytes: Uint8Array,
+    level: 'low' | 'medium' | 'high'
+  ): Promise<Result<CompressResult>>
+  readMetadata(bytes: Uint8Array): Promise<Result<PdfMetadata>>
+  writeMetadata(bytes: Uint8Array, meta: Partial<PdfMetadata>): Promise<Result<Uint8Array>>
+  exportText(
+    bytes: Uint8Array,
+    fmt: 'txt' | 'md' | 'html',
+    suggestedName: string
+  ): Promise<Result<{ path: string } | null>>
+  getLibreOfficeStatus(): Promise<LibreOfficeStatus>
+  convertOfficeToPdf(): Promise<Result<OpenedFile | null>>
+  convertPdfToDocx(bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string } | null>>
 
   /** 从拖拽的 File 对象获取磁盘路径 */
   getPathForFile(file: File): string

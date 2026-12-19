@@ -20,6 +20,20 @@ const api: PdfWorkstationApi = {
   editText: (bytes, payload) => ipcRenderer.invoke(C.sidecarEditText, bytes, payload),
   addElement: (bytes, payload, image) =>
     ipcRenderer.invoke(C.sidecarAddElement, bytes, payload, image),
+  runOcr: (bytes, pages, dpi) => ipcRenderer.invoke(C.sidecarOcr, bytes, pages, dpi),
+  preprocessPdf: (bytes, opts) => ipcRenderer.invoke(C.sidecarPreprocess, bytes, opts),
+  redactPdf: (bytes, pageIndex, boxes, color) =>
+    ipcRenderer.invoke(C.sidecarRedact, bytes, pageIndex, boxes, color),
+  applySecurity: (bytes, opts) => ipcRenderer.invoke(C.sidecarSecurity, bytes, opts),
+  compressPdf: (bytes, level) => ipcRenderer.invoke(C.sidecarCompress, bytes, level),
+  readMetadata: (bytes) => ipcRenderer.invoke(C.sidecarMetaRead, bytes),
+  writeMetadata: (bytes, meta) => ipcRenderer.invoke(C.sidecarMetaWrite, bytes, meta),
+  exportText: (bytes, fmt, suggestedName) =>
+    ipcRenderer.invoke(C.sidecarExportText, bytes, fmt, suggestedName),
+  getLibreOfficeStatus: () => ipcRenderer.invoke(C.convertStatus),
+  convertOfficeToPdf: () => ipcRenderer.invoke(C.convertToPdf),
+  convertPdfToDocx: (bytes, suggestedName) =>
+    ipcRenderer.invoke(C.convertFromPdf, bytes, suggestedName),
 
   getPathForFile: (file) => webUtils.getPathForFile(file),
   openPdfDialog: () => ipcRenderer.invoke(C.fileOpenDialog),

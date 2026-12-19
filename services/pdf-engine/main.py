@@ -24,6 +24,19 @@ from editor import (
     list_system_fonts,
     search_document_text,
 )
+from p3_ops import (
+    apply_security_save,
+    compress_pdf,
+    cv2_available,
+    export_document_text,
+    ocr_available,
+    pdf_to_docx_bytes,
+    preprocess_pdf_pages,
+    read_metadata,
+    redact_pdf_regions,
+    run_ocr_on_pdf,
+    write_metadata,
+)
 
 SERVICE_NAME = "ues-pdf-engine"
 SERVICE_VERSION = "0.1.0"
@@ -109,6 +122,8 @@ async def health() -> dict[str, Any]:
         "service": SERVICE_NAME,
         "version": SERVICE_VERSION,
         "pymupdfVersion": pymupdf.version[0],
+        "ocrAvailable": ocr_available(),
+        "cv2Available": cv2_available(),
         "pid": os.getpid(),
     }
 
@@ -226,6 +241,225 @@ async def search_endpoint(
         doc.close()
 
 
+def _handle_p3_error(exc: Exception) -> None:
+    msg = str(exc)
+    code, _, detail = msg.partition(":")
+    status = 501 if code == "DEPENDENCY_MISSING" else 400
+    raise ApiError(status, code or "BAD_REQUEST", detail or msg) from exc
+
+
+@app.post("/v1/pdf/ocr", dependencies=[Depends(verify_token)])
+async def ocr_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form("{}"),
+) -> Response:
+    try:
+        req = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        stats = run_ocr_on_pdf(doc, req.get("pages", "all"), int(req.get("dpi", 180)))
+        try:
+            doc.subset_fonts()
+        except Exception:
+            pass
+        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={
+                "X-OCR-Pages": str(stats["pagesProcessed"]),
+                "X-OCR-Lines": str(stats["linesDetected"]),
+                "X-OCR-Confidence": str(stats["avgConfidence"]),
+            },
+        )
+    except Exception as exc:
+        _handle_p3_error(exc)
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/preprocess", dependencies=[Depends(verify_token)])
+async def preprocess_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form("{}"),
+) -> Response:
+    try:
+        req = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        stats = preprocess_pdf_pages(
+            doc,
+            pages_spec=req.get("pages", "all"),
+            deskew=bool(req.get("deskew", True)),
+            remove_shadow=bool(req.get("removeShadow", True)),
+            remove_watermark=bool(req.get("removeWatermark", False)),
+            watermark_threshold=int(req.get("watermarkThreshold", 205)),
+            dpi=int(req.get("dpi", 180)),
+        )
+        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={"X-Preprocess-Pages": str(stats["pagesProcessed"])},
+        )
+    except Exception as exc:
+        _handle_p3_error(exc)
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/redact", dependencies=[Depends(verify_token)])
+async def redact_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form(...),
+) -> Response:
+    try:
+        req = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        count = redact_pdf_regions(
+            doc,
+            int(req["pageIndex"]),
+            req.get("boxes") or [],
+            str(req.get("color", "#000000")),
+        )
+        out_bytes = doc.tobytes(garbage=4, deflate=True, clean=True)
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={"X-Redact-Count": str(count)},
+        )
+    except Exception as exc:
+        _handle_p3_error(exc)
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/security", dependencies=[Depends(verify_token)])
+async def security_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form(...),
+) -> Response:
+    try:
+        req = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+    data = await file.read()
+    if len(data) > MAX_FILE_BYTES:
+        raise ApiError(413, "FILE_TOO_LARGE", f"文件超过 {MAX_FILE_BYTES // (1024 * 1024)}MB 限制")
+    try:
+        out_bytes = apply_security_save(data, req)
+        return Response(content=out_bytes, media_type="application/pdf")
+    except Exception as exc:
+        _handle_p3_error(exc)
+
+
+@app.post("/v1/pdf/compress", dependencies=[Depends(verify_token)])
+async def compress_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form("{}"),
+) -> Response:
+    try:
+        req = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+    data = await file.read()
+    orig_size = len(data)
+    doc = _open_pdf_checked(data)
+    try:
+        out_bytes, replaced = compress_pdf(doc, str(req.get("level", "medium")))
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={
+                "X-Orig-Size": str(orig_size),
+                "X-New-Size": str(len(out_bytes)),
+                "X-Images-Compressed": str(replaced),
+            },
+        )
+    except Exception as exc:
+        _handle_p3_error(exc)
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/metadata/read", dependencies=[Depends(verify_token)])
+async def metadata_read_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
+    data = await file.read()
+    if len(data) > MAX_FILE_BYTES:
+        raise ApiError(413, "FILE_TOO_LARGE", f"文件超过 {MAX_FILE_BYTES // (1024 * 1024)}MB 限制")
+    try:
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    except Exception as exc:
+        raise ApiError(400, "INVALID_PDF", f"无法解析 PDF：{exc}") from exc
+    try:
+        return read_metadata(doc)
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/metadata/write", dependencies=[Depends(verify_token)])
+async def metadata_write_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form(...),
+) -> Response:
+    try:
+        req = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        write_metadata(doc, req)
+        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        return Response(content=out_bytes, media_type="application/pdf")
+    except Exception as exc:
+        _handle_p3_error(exc)
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/export-text", dependencies=[Depends(verify_token)])
+async def export_text_endpoint(
+    file: UploadFile = File(...),
+    fmt: str = Form("txt"),
+) -> Response:
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        content, media_type = export_document_text(doc, fmt)
+        return Response(content=content.encode("utf-8"), media_type=media_type)
+    except Exception as exc:
+        _handle_p3_error(exc)
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/to-docx", dependencies=[Depends(verify_token)])
+async def pdf_to_docx_endpoint(file: UploadFile = File(...)) -> Response:
+    data = await file.read()
+    if len(data) > MAX_FILE_BYTES:
+        raise ApiError(413, "FILE_TOO_LARGE", f"文件超过 {MAX_FILE_BYTES // (1024 * 1024)}MB 限制")
+    try:
+        out_bytes = pdf_to_docx_bytes(data)
+        return Response(
+            content=out_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"X-Convert-Engine": "pdf2docx"},
+        )
+    except Exception as exc:
+        _handle_p3_error(exc)
+
+
 def _open_pdf_checked(data: bytes) -> pymupdf.Document:
     if len(data) > MAX_FILE_BYTES:
         raise ApiError(413, "FILE_TOO_LARGE", f"文件超过 {MAX_FILE_BYTES // (1024 * 1024)}MB 限制")
@@ -292,10 +526,15 @@ async def add_element_endpoint(
     doc = _open_pdf_checked(data)
     try:
         add_element(doc, req_data, img_bytes)
-        try:
-            doc.subset_fonts()
-        except Exception:
-            pass
+        el_type = req_data.get("type")
+        # 仅在可能嵌入新系统字体的操作时执行子集化，避免每次微调/高亮/移位都全量扫描字体导致卡顿
+        if el_type in ("text", "watermark", "headerFooter") or (
+            el_type == "shiftContent" and req_data.get("insertText")
+        ):
+            try:
+                doc.subset_fonts()
+            except Exception:
+                pass
         out_bytes = doc.tobytes(garbage=3, deflate=True)
         return Response(
             content=out_bytes,

@@ -753,75 +753,262 @@ def add_element(
         split_y = float(payload["splitY"])
         delta_y = float(payload["deltaY"])
         extend_page = bool(payload.get("extendPage", True))
-        if abs(delta_y) < 0.5:
+        overflow_mode = str(payload.get("overflowMode") or ("extend" if extend_page else "clip"))
+        top_margin = max(0.0, float(payload.get("topMargin", 36.0)))
+        bottom_margin = max(0.0, float(payload.get("bottomMargin", 36.0)))
+
+        if abs(delta_y) < 0.5 and not (isinstance(payload.get("insertText"), dict) and str(payload["insertText"].get("text", "")).strip()):
             return
+
+        def _strip_has_content(src_d: pymupdf.Document, pno: int, clip_r: pymupdf.Rect) -> bool:
+            """判断条带区域内是否包含真实文字/图片/非白像素，避免把纯空白页底推成多余空页。"""
+            if clip_r.is_empty or clip_r.height < 1.0:
+                return False
+            pg = src_d[pno]
+            if pg.get_text("text", clip=clip_r).strip():
+                return True
+            try:
+                pix = pg.get_pixmap(clip=clip_r, matrix=pymupdf.Matrix(0.5, 0.5), alpha=False)
+                # 若存在任何明显非白像素则视为有内容
+                samples = pix.samples
+                for i in range(0, len(samples), 3):
+                    if samples[i] < 245 or samples[i + 1] < 245 or samples[i + 2] < 245:
+                        return True
+            except Exception:
+                return True
+            return False
+
+        def _overlay_insert_text(target_page: pymupdf.Page, w_: float, h_: float, ins_dict: dict[str, Any]) -> None:
+            ins_text = str(ins_dict["text"])
+            ins_size = max(1.0, float(ins_dict.get("size", 12.0)))
+            ins_color = hex_to_rgb(str(ins_dict.get("color", "#000000")))
+            ins_bold = bool(ins_dict.get("bold", False))
+            ins_x = float(ins_dict.get("x", 40.0))
+            ins_font = str(ins_dict.get("font", ""))
+            pref_path = ins_dict.get("fontPath") or None
+            exact_base14 = None if pref_path else resolve_base14(ins_font)
+            if exact_base14 and ins_bold and exact_base14 == "helv":
+                exact_base14 = "hebo"
+            _, fp = pick_fallback_font(ins_text, pref_path, orig_font=ins_font)
+            lines = ins_text.splitlines() or [ins_text]
+            gap_h = max(ins_size, delta_y) if delta_y > 0 else ins_size * 1.4
+            line_step = gap_h / max(1, len(lines))
+            txt_doc = pymupdf.open()
+            try:
+                tp = txt_doc.new_page(width=w_, height=h_)
+                for li, line_str in enumerate(lines):
+                    if not line_str:
+                        continue
+                    ly = split_y + line_step * li + (line_step + ins_size * 0.72) / 2
+                    _insert_text_with_bold(
+                        tp,
+                        pymupdf.Point(ins_x, ly),
+                        line_str,
+                        ins_size,
+                        ins_color,
+                        fp,
+                        ins_bold,
+                        base14=exact_base14,
+                    )
+                target_page.show_pdf_page(target_page.rect, txt_doc, 0, overlay=True)
+            finally:
+                txt_doc.close()
 
         src_page = doc[page_index]
         w = src_page.rect.width
         h = src_page.rect.height
         split_y = max(1.0, min(h - 1.0, split_y))
+        ins = payload.get("insertText")
+        has_ins = isinstance(ins, dict) and bool(str(ins.get("text", "")).strip())
 
-        # 使用单页内存副本 + show_pdf_page 矢量无损裁剪拼接
-        src_copy = pymupdf.open()
-        src_copy.insert_pdf(doc, from_page=page_index, to_page=page_index)
-        try:
-            new_h = max(h, h + delta_y) if (extend_page and delta_y > 0) else h
-            new_page = doc.new_page(pno=page_index, width=w, height=new_h)
-            top_clip = pymupdf.Rect(0, 0, w, split_y)
-            bot_clip = pymupdf.Rect(0, split_y, w, h)
-            new_page.show_pdf_page(top_clip, src_copy, 0, clip=top_clip)
-            target_y0 = split_y + delta_y
-            target_y1 = h + delta_y
-            if target_y1 > 0 and target_y0 < new_h:
-                dest_bot = pymupdf.Rect(0, target_y0, w, target_y1)
-                new_page.show_pdf_page(dest_bot, src_copy, 0, clip=bot_clip)
+        def _detect_vertical_margin_x(pg: pymupdf.Page, pw: float) -> float:
+            """检测右侧竖排防伪码/边注（旋转 90°/270°），返回正文右边界以免竖排边注被水平裁剪腰斩。"""
+            right_limit = pw
+            try:
+                raw = pg.get_text("dict")
+                for b in raw.get("blocks", []):
+                    if b.get("type") != 0:
+                        continue
+                    for l in b.get("lines", []):
+                        ldir = l.get("dir") or (1.0, 0.0)
+                        if abs(float(ldir[0])) >= 0.5:
+                            continue  # 跳过水平文本
+                        for s in l.get("spans", []):
+                            if not str(s.get("text", "")).strip():
+                                continue
+                            x0 = float(s["bbox"][0])
+                            if x0 > pw * 0.82 and x0 - 2.0 < right_limit:
+                                right_limit = x0 - 2.0
+            except Exception:
+                pass
+            return right_limit
 
-            # 若同时提供了新行内容，则在腾出的空间 [split_y, split_y + delta_y] 内居中插入（单步可撤销）
-            ins = payload.get("insertText")
-            if isinstance(ins, dict) and str(ins.get("text", "")).strip():
-                ins_text = str(ins["text"])
-                ins_size = max(1.0, float(ins.get("size", 12.0)))
-                ins_color = hex_to_rgb(str(ins.get("color", "#000000")))
-                ins_bold = bool(ins.get("bold", False))
-                ins_x = float(ins.get("x", 40.0))
-                ins_font = str(ins.get("font", ""))
-                pref_path = ins.get("fontPath") or None
-                # 若未手动指定系统字体，且原字体为 Base14（如 Helvetica-Bold）且新文本为 ASCII，直接沿用原 Base14 保证粗细一致
-                exact_base14 = None if pref_path else resolve_base14(ins_font)
-                if exact_base14 and ins_bold and exact_base14 == "helv":
-                    exact_base14 = "hebo"
-                _, fp = pick_fallback_font(ins_text, pref_path, orig_font=ins_font)
-
-                # 严格把插入基线约束在刚腾出的缝隙 [split_y, split_y + delta_y] 内，防止插到上方正文里
-                lines = ins_text.splitlines() or [ins_text]
-                gap_h = max(ins_size, delta_y) if delta_y > 0 else ins_size * 1.4
-                line_step = gap_h / max(1, len(lines))
-                # 使用独立干净文档绘制新行再叠加，避免 PyMuPDF show_pdf_page 后 Base14 字体名丢失变成空串
-                txt_doc = pymupdf.open()
-                try:
-                    tp = txt_doc.new_page(width=w, height=new_h)
-                    for li, line_str in enumerate(lines):
-                        if not line_str:
+        def _snap_cut_above_text(pg: pymupdf.Page, cut_y: float, min_y: float = 0.0) -> float:
+            """若水平裁剪线穿过任意水平文字行的字框，自动向上吸附到该行顶部上方（忽略竖排边注）。"""
+            snapped = cut_y
+            try:
+                raw = pg.get_text("dict")
+                for _ in range(8):
+                    hit_top: float | None = None
+                    for b in raw.get("blocks", []):
+                        if b.get("type") != 0:
                             continue
-                        ly = split_y + line_step * li + (line_step + ins_size * 0.72) / 2
-                        _insert_text_with_bold(
-                            tp,
-                            pymupdf.Point(ins_x, ly),
-                            line_str,
-                            ins_size,
-                            ins_color,
-                            fp,
-                            ins_bold,
-                            base14=exact_base14,
-                        )
-                    new_page.show_pdf_page(new_page.rect, txt_doc, 0, overlay=True)
-                finally:
-                    txt_doc.close()
+                        for l in b.get("lines", []):
+                            ldir = l.get("dir") or (1.0, 0.0)
+                            if abs(float(ldir[0])) < 0.5:
+                                continue  # 忽略竖排防伪码/边注
+                            for s in l.get("spans", []):
+                                if not str(s.get("text", "")).strip():
+                                    continue
+                                y0, y1 = float(s["bbox"][1]), float(s["bbox"][3])
+                                if y0 + 0.5 < snapped < y1 - 0.5:
+                                    if hit_top is None or y0 < hit_top:
+                                        hit_top = y0
+                    if hit_top is None or hit_top - 0.5 < min_y:
+                        break
+                    snapped = hit_top - 0.5
+            except Exception:
+                pass
+            return snapped
 
-            # 删除原来的旧页面（因已插在 page_index，旧页面位于 page_index + 1）
+        def _snap_cut_below_text(pg: pymupdf.Page, cut_y: float, max_y: float) -> float:
+            """用于用户点击的 split_y：若轻微碰到某行字框底部，向下吸附到该行下方，避免误插到该行上面。"""
+            snapped = cut_y
+            try:
+                raw = pg.get_text("dict")
+                hit_bottom: float | None = None
+                for b in raw.get("blocks", []):
+                    if b.get("type") != 0:
+                        continue
+                    for l in b.get("lines", []):
+                        ldir = l.get("dir") or (1.0, 0.0)
+                        if abs(float(ldir[0])) < 0.5:
+                            continue
+                        for s in l.get("spans", []):
+                            if not str(s.get("text", "")).strip():
+                                continue
+                            y0, y1 = float(s["bbox"][1]), float(s["bbox"][3])
+                            if y0 + 0.5 < snapped < y1 - 0.5:
+                                if hit_bottom is None or y1 > hit_bottom:
+                                    hit_bottom = y1
+                if hit_bottom is not None and hit_bottom + 0.5 <= max_y:
+                    snapped = hit_bottom + 0.5
+            except Exception:
+                pass
+            return snapped
+
+        if overflow_mode == "flow" and delta_y > 0:
+            # 流式顺延模式：每页保持原高度，保护右侧竖排边注，仅平移正文宽度的内容，避免腰斩水平文字行
+            body_right = _detect_vertical_margin_x(src_page, w)
+            split_y = _snap_cut_below_text(src_page, split_y, h - 1.0)
+            body_bottom = _snap_cut_above_text(src_page, max(split_y + 1.0, h - bottom_margin), split_y)
+            carry: tuple[pymupdf.Document, float] | None = None
+
+            # 1. 处理起始页 page_index
+            src_copy = pymupdf.open()
+            src_copy.insert_pdf(doc, from_page=page_index, to_page=page_index)
+            overflow_y0 = _snap_cut_above_text(src_copy[0], max(split_y, body_bottom - delta_y), split_y)
+            overflow_rect = pymupdf.Rect(0, overflow_y0, body_right, body_bottom)
+            if _strip_has_content(src_copy, 0, overflow_rect):
+                ov_h = overflow_rect.height
+                c_doc = pymupdf.open()
+                cp = c_doc.new_page(width=body_right, height=ov_h)
+                cp.show_pdf_page(pymupdf.Rect(0, 0, body_right, ov_h), src_copy, 0, clip=overflow_rect)
+                carry = (c_doc, ov_h)
+
+            new_page = doc.new_page(pno=page_index, width=w, height=h)
+            top_clip = pymupdf.Rect(0, 0, body_right, split_y)
+            new_page.show_pdf_page(top_clip, src_copy, 0, clip=top_clip)
+            stay_bot = pymupdf.Rect(0, split_y, body_right, overflow_y0)
+            if stay_bot.height > 0.5:
+                dest_bot = pymupdf.Rect(0, split_y + delta_y, body_right, split_y + delta_y + stay_bot.height)
+                new_page.show_pdf_page(dest_bot, src_copy, 0, clip=stay_bot)
+            # 保留原页脚区域（body_bottom 以下）不动
+            if h - body_bottom > 1.0:
+                footer_clip = pymupdf.Rect(0, body_bottom, body_right, h)
+                new_page.show_pdf_page(footer_clip, src_copy, 0, clip=footer_clip)
+            # 完整原位保留右侧竖排边注/防伪码（绝不被切开或下移）
+            if body_right < w - 1.0:
+                margin_r = pymupdf.Rect(body_right, 0, w, h)
+                new_page.show_pdf_page(margin_r, src_copy, 0, clip=margin_r)
+            if has_ins:
+                _overlay_insert_text(new_page, w, h, ins)
             doc.delete_page(page_index + 1)
-        finally:
             src_copy.close()
+
+            # 2. 级联顺延到后续页面（最多 50 页防止异常循环）
+            cur_idx = page_index + 1
+            hops = 0
+            while carry is not None and hops < 50:
+                hops += 1
+                c_doc, c_h = carry
+                carry = None
+                try:
+                    if cur_idx >= len(doc):
+                        np = doc.new_page(width=w, height=h)
+                        dest_c = pymupdf.Rect(0, top_margin, body_right, min(h, top_margin + c_h))
+                        np.show_pdf_page(dest_c, c_doc, 0, clip=pymupdf.Rect(0, 0, body_right, dest_c.height))
+                        break
+
+                    pg_cur = doc[cur_idx]
+                    cw, ch = pg_cur.rect.width, pg_cur.rect.height
+                    c_right = _detect_vertical_margin_x(pg_cur, cw)
+                    c_top = _snap_cut_above_text(pg_cur, min(top_margin, ch * 0.2), 0.0)
+                    c_bot_lim = _snap_cut_above_text(pg_cur, max(c_top + c_h + 1.0, ch - bottom_margin), c_top)
+                    sc = pymupdf.open()
+                    sc.insert_pdf(doc, from_page=cur_idx, to_page=cur_idx)
+                    try:
+                        ov_y0 = _snap_cut_above_text(sc[0], max(c_top, c_bot_lim - c_h), c_top)
+                        ov_r = pymupdf.Rect(0, ov_y0, c_right, c_bot_lim)
+                        if _strip_has_content(sc, 0, ov_r):
+                            nh = ov_r.height
+                            next_c = pymupdf.open()
+                            ncp = next_c.new_page(width=c_right, height=nh)
+                            ncp.show_pdf_page(pymupdf.Rect(0, 0, c_right, nh), sc, 0, clip=ov_r)
+                            carry = (next_c, nh)
+
+                        np = doc.new_page(pno=cur_idx, width=cw, height=ch)
+                        if c_top > 1.0:
+                            hdr_r = pymupdf.Rect(0, 0, c_right, c_top)
+                            np.show_pdf_page(hdr_r, sc, 0, clip=hdr_r)
+                        dest_in = pymupdf.Rect(0, c_top, min(body_right, c_right), min(c_bot_lim, c_top + c_h))
+                        np.show_pdf_page(dest_in, c_doc, 0, clip=pymupdf.Rect(0, 0, dest_in.width, dest_in.height))
+                        stay_r = pymupdf.Rect(0, c_top, c_right, ov_y0)
+                        if stay_r.height > 0.5:
+                            dest_stay = pymupdf.Rect(0, c_top + c_h, c_right, min(c_bot_lim, c_top + c_h + stay_r.height))
+                            np.show_pdf_page(dest_stay, sc, 0, clip=stay_r)
+                        if ch - c_bot_lim > 1.0:
+                            ftr_r = pymupdf.Rect(0, c_bot_lim, c_right, ch)
+                            np.show_pdf_page(ftr_r, sc, 0, clip=ftr_r)
+                        if c_right < cw - 1.0:
+                            mr = pymupdf.Rect(c_right, 0, cw, ch)
+                            np.show_pdf_page(mr, sc, 0, clip=mr)
+                        doc.delete_page(cur_idx + 1)
+                    finally:
+                        sc.close()
+                finally:
+                    c_doc.close()
+                cur_idx += 1
+        else:
+            # 传统单页模式（自动增高或裁切）
+            src_copy = pymupdf.open()
+            src_copy.insert_pdf(doc, from_page=page_index, to_page=page_index)
+            try:
+                new_h = max(h, h + delta_y) if (overflow_mode == "extend" and delta_y > 0) else h
+                new_page = doc.new_page(pno=page_index, width=w, height=new_h)
+                top_clip = pymupdf.Rect(0, 0, w, split_y)
+                bot_clip = pymupdf.Rect(0, split_y, w, h)
+                new_page.show_pdf_page(top_clip, src_copy, 0, clip=top_clip)
+                target_y0 = split_y + delta_y
+                target_y1 = h + delta_y
+                if target_y1 > 0 and target_y0 < new_h:
+                    dest_bot = pymupdf.Rect(0, target_y0, w, target_y1)
+                    new_page.show_pdf_page(dest_bot, src_copy, 0, clip=bot_clip)
+                if has_ins:
+                    _overlay_insert_text(new_page, w, new_h, ins)
+                doc.delete_page(page_index + 1)
+            finally:
+                src_copy.close()
 
     elif el_type == "distributeLines":
         page_index = int(payload["pageIndex"])

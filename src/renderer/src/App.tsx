@@ -4,11 +4,15 @@ import {
   type DocumentFont,
   type EditTextRequest,
   type ElementPayload,
+  type LibreOfficeStatus,
   type OpenedFile,
   type PageOp,
   type ParseTextResult,
+  type PdfMetadata,
+  type PreprocessOptions,
   type Result,
   type SearchMatch,
+  type SecurityOptions,
   type SidecarStatus,
   type SystemFont,
   type TextSpan,
@@ -21,6 +25,7 @@ import Viewer from './components/Viewer'
 import Dialogs, { type DialogResult, type DialogState } from './components/Dialogs'
 import InspectorPanel, { type LastEditInfo } from './components/InspectorPanel'
 import EditDialogs, { type EditDialogState } from './components/EditDialogs'
+import P3Dialogs, { type P3DialogState } from './components/P3Dialogs'
 import type { EditTool } from './components/TextOverlay'
 import {
   CursorIcon,
@@ -49,8 +54,8 @@ const MODE_HINTS: Record<WorkMode, string> = {
   编辑: '',
   页面: '',
   转换: '',
-  OCR与脱敏: '本地 OCR、涂黑脱敏（P3 实现）',
-  安全与导出: '加密、权限、压缩与元数据（P3/P4 实现）'
+  OCR与脱敏: '',
+  安全与导出: ''
 }
 
 const stem = (name: string): string => name.replace(/\.pdf$/i, '')
@@ -76,9 +81,16 @@ export default function App() {
   const [parseCache, setParseCache] = useState<Record<string, ParseTextResult>>({})
   const [parseLoading, setParseLoading] = useState(false)
   const [parseError, setParseError] = useState<string | null>(null)
-  const [spanSel, setSpanSel] = useState<{ page: number; ids: string[] }>({ page: 0, ids: [] })
+  const [spanSel, setSpanSel] = useState<{ page: number; ids: string[]; byPage?: Record<number, string[]> }>({
+    page: 0,
+    ids: [],
+    byPage: {}
+  })
   const [editTool, setEditTool] = useState<EditTool>('select')
   const [editDialog, setEditDialog] = useState<EditDialogState>(null)
+  const [p3Dialog, setP3Dialog] = useState<P3DialogState>(null)
+  const [redactMode, setRedactMode] = useState(false)
+  const [loStatus, setLoStatus] = useState<LibreOfficeStatus | null>(null)
   const [fonts, setFonts] = useState<SystemFont[]>([])
   const [docFonts, setDocFonts] = useState<DocumentFont[]>([])
   const [recentColors, setRecentColors] = useState<string[]>([
@@ -126,6 +138,7 @@ export default function App() {
   useEffect(() => {
     window.api.getSidecarStatus().then(setSidecar)
     window.api.recentList().then(setRecent)
+    window.api.getLibreOfficeStatus().then(setLoStatus)
     return window.api.onSidecarStatusChange(setSidecar)
   }, [])
   useEffect(() => {
@@ -226,6 +239,35 @@ export default function App() {
   const nudgeOrErase = (spans: TextSpan[], dx: number, dy: number, eraseOnly = false): Promise<void> =>
     guard(eraseOnly ? '擦除文字' : '微调位置', async () => {
       if (!tab || !bytes) return
+      if (eraseOnly && Object.keys(selectedSpanByPage).length > 1) {
+        let cur = bytes
+        let erasedPages = 0
+        for (const [pgStr, idSet] of Object.entries(selectedSpanByPage)) {
+          const pg = Number(pgStr)
+          const parsedPg = parsedPagesForDoc[pg]
+          if (!parsedPg || idSet.size === 0) continue
+          const pgSpans = parsedPg.spans.filter((s) => idSet.has(s.id))
+          if (pgSpans.length === 0) continue
+          const outMulti = unwrap(
+            await window.api.addElement(cur, {
+              type: 'nudgeSpans',
+              pageIndex: pg,
+              spans: pgSpans,
+              dx: 0,
+              dy: 0,
+              eraseOnly: true
+            })
+          )
+          if (!outMulti) return
+          cur = outMulti
+          erasedPages++
+        }
+        setSpanSel({ page, ids: [], byPage: {} })
+        invalidateTabCache(tab.id)
+        dispatch({ type: 'push', id: tab.id, bytes: cur })
+        info(`已跨 ${erasedPages} 页批量擦除选中文字（可撤销）`)
+        return
+      }
       const out = unwrap(
         await window.api.addElement(bytes, {
           type: 'nudgeSpans',
@@ -238,7 +280,7 @@ export default function App() {
       )
       if (!out) return
       if (eraseOnly) {
-        setSpanSel({ page, ids: [] })
+        setSpanSel({ page, ids: [], byPage: {} })
         invalidateTabCache(tab.id)
         dispatch({ type: 'push', id: tab.id, bytes: out })
         info('已擦除选中文字（可撤销）')
@@ -291,6 +333,107 @@ export default function App() {
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
   }
+
+  // P3 动作
+  const handleRunOcr = (pages: number[] | 'all', dpi: number): Promise<void> =>
+    guard('本地 OCR 识别', async () => {
+      if (!tab || !bytes) return
+      const res = unwrap(await window.api.runOcr(bytes, pages, dpi))
+      if (!res) return
+      invalidateTabCache(tab.id)
+      dispatch({ type: 'push', id: tab.id, bytes: res.bytes })
+      info(
+        `OCR 完成：识别 ${res.pagesProcessed} 页 / ${res.linesDetected} 行（平均置信度 ${(res.avgConfidence * 100).toFixed(1)}%）`
+      )
+    })
+
+  const handleRunPreprocess = (opts: PreprocessOptions): Promise<void> =>
+    guard('扫描件预处理', async () => {
+      if (!tab || !bytes) return
+      const out = unwrap(await window.api.preprocessPdf(bytes, opts))
+      if (!out) return
+      invalidateTabCache(tab.id)
+      dispatch({ type: 'push', id: tab.id, bytes: out })
+      info('已完成扫描件预处理（可撤销）')
+    })
+
+  const handleRedactBox = (pageIndex: number, bbox: [number, number, number, number]): Promise<void> =>
+    guard('涂黑脱敏', async () => {
+      if (!tab || !bytes) return
+      const out = unwrap(await window.api.redactPdf(bytes, pageIndex, [bbox], '#000000'))
+      if (!out) return
+      invalidateTabCache(tab.id)
+      dispatch({ type: 'push', id: tab.id, bytes: out })
+      info('已永久涂黑脱敏（保存前可 Ctrl+Z 撤销）')
+    })
+
+  const handleSecurity = (opts: SecurityOptions): Promise<void> =>
+    guard(opts.mode === 'encrypt' ? '加密导出' : '解密', async () => {
+      if (!tab || !bytes) return
+      const out = unwrap(await window.api.applySecurity(bytes, opts))
+      if (!out) return
+      if (opts.mode === 'encrypt') {
+        const saved = unwrap(await window.api.saveAs(out, `${stem(tab.name)}_已加密.pdf`))
+        if (saved) info(`已导出加密副本：${saved.path}`)
+      } else {
+        invalidateTabCache(tab.id)
+        dispatch({ type: 'push', id: tab.id, bytes: out })
+        info('已移除密码（可另存为副本）')
+      }
+    })
+
+  const handleCompress = (level: 'low' | 'medium' | 'high'): Promise<void> =>
+    guard('体积压缩', async () => {
+      if (!tab || !bytes) return
+      const res = unwrap(await window.api.compressPdf(bytes, level))
+      if (!res) return
+      invalidateTabCache(tab.id)
+      dispatch({ type: 'push', id: tab.id, bytes: res.bytes })
+      const pct = res.origSize > 0 ? (((res.origSize - res.newSize) / res.origSize) * 100).toFixed(1) : '0'
+      info(
+        `压缩完成：${(res.origSize / 1024).toFixed(1)}KB → ${(res.newSize / 1024).toFixed(1)}KB（节省 ${pct}%，重压缩 ${res.imagesCompressed} 张图片）`
+      )
+    })
+
+  const openMetadataDialog = (): Promise<void> =>
+    guard('读取元数据', async () => {
+      if (!bytes) return
+      const meta = unwrap(await window.api.readMetadata(bytes))
+      if (meta) setP3Dialog({ kind: 'metadata', meta })
+    })
+
+  const handleSaveMetadata = (meta: Partial<PdfMetadata>): Promise<void> =>
+    guard('写入元数据', async () => {
+      if (!tab || !bytes) return
+      const out = unwrap(await window.api.writeMetadata(bytes, meta))
+      if (!out) return
+      invalidateTabCache(tab.id)
+      dispatch({ type: 'push', id: tab.id, bytes: out })
+      info(meta.clearAll ? '已清空元数据与隐藏信息（可撤销）' : '已更新元数据（可撤销）')
+    })
+
+  const handleOfficeToPdf = (): Promise<void> =>
+    guard('Office 转 PDF', async () => {
+      const f = unwrap(await window.api.convertOfficeToPdf())
+      if (f) {
+        dispatch({ type: 'open', tab: makeTab(f.name, null, f.bytes, false) })
+        info(`已转换为 PDF：${f.name}（未保存）`)
+      }
+    })
+
+  const handlePdfToDocx = (): Promise<void> =>
+    guard('PDF 转 Word', async () => {
+      if (!tab || !bytes) return
+      const r = unwrap(await window.api.convertPdfToDocx(bytes, tab.name))
+      if (r) info(`已导出 Word：${r.path}`)
+    })
+
+  const handleExportText = (fmt: 'txt' | 'md' | 'html'): Promise<void> =>
+    guard(`导出 ${fmt.toUpperCase()}`, async () => {
+      if (!tab || !bytes) return
+      const r = unwrap(await window.api.exportText(bytes, fmt, stem(tab.name)))
+      if (r) info(`已导出 ${fmt.toUpperCase()}：${r.path}`)
+    })
 
   const applyTextEdit = (req: EditTextRequest): Promise<void> =>
     guard('原位编辑', async () => {
@@ -356,6 +499,19 @@ export default function App() {
       )
     })
 
+  const selectedSpanByPage = useMemo(() => {
+    const out: Record<number, Set<string>> = {}
+    if (spanSel.byPage) {
+      for (const [pg, arr] of Object.entries(spanSel.byPage)) {
+        if (arr.length > 0) out[Number(pg)] = new Set(arr)
+      }
+    }
+    if (spanSel.ids.length > 0) {
+      out[spanSel.page] = new Set(spanSel.ids)
+    }
+    return out
+  }, [spanSel])
+
   const selectedSpanIdSet = useMemo(() => new Set(spanSel.ids), [spanSel.ids])
   const selectedSpans: TextSpan[] = useMemo(() => {
     const p = parsedPagesForDoc[spanSel.page]
@@ -365,13 +521,18 @@ export default function App() {
 
   const onSelectSpans = useCallback((pageIndex: number, ids: string[], add: boolean): void => {
     setSpanSel((prev) => {
-      if (!add || prev.page !== pageIndex) return { page: pageIndex, ids }
-      const merged = new Set(prev.ids)
+      if (!add) return { page: pageIndex, ids, byPage: ids.length ? { [pageIndex]: ids } : {} }
+      // 跨页累积选区：支持按住 Ctrl/Shift 在不同页同时框选或点选
+      const nextByPage: Record<number, string[]> = { ...(prev.byPage ?? {}) }
+      const existing = new Set(nextByPage[pageIndex] ?? (prev.page === pageIndex ? prev.ids : []))
       for (const id of ids) {
-        if (merged.has(id) && ids.length === 1) merged.delete(id)
-        else merged.add(id)
+        if (existing.has(id) && ids.length === 1) existing.delete(id)
+        else existing.add(id)
       }
-      return { page: pageIndex, ids: [...merged] }
+      const nextIds = [...existing]
+      if (nextIds.length > 0) nextByPage[pageIndex] = nextIds
+      else delete nextByPage[pageIndex]
+      return { page: pageIndex, ids: nextIds, byPage: nextByPage }
     })
   }, [])
 
@@ -872,8 +1033,7 @@ export default function App() {
           </div>
         </div>
 
-        {(mode === '编辑' || mode === '页面' || mode === '转换' || MODE_HINTS[mode]) && (
-          <div className="toolbar-row toolbar-sub">
+        <div className="toolbar-row toolbar-sub">
             {mode === '编辑' && (
               <>
                 {(
@@ -967,14 +1127,102 @@ export default function App() {
                 <button onClick={() => setDialog({ kind: 'images' })} disabled={disabled || !hasDoc}>
                   导出为图片…
                 </button>
-                <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>
-                  Office/HTML/Markdown 互转将在 P3 提供
-                </span>
+                <span className="sub-divider" />
+                <button
+                  onClick={() => void handleExportText('txt')}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  导出 TXT…
+                </button>
+                <button
+                  onClick={() => void handleExportText('md')}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  导出 Markdown…
+                </button>
+                <button
+                  onClick={() => void handleExportText('html')}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  导出 HTML…
+                </button>
+                <span className="sub-divider" />
+                <button
+                  onClick={() => void handleOfficeToPdf()}
+                  disabled={disabled || !loStatus?.available}
+                  title={loStatus?.installHint}
+                >
+                  Office/MD 转 PDF…
+                </button>
+                <button
+                  onClick={() => void handlePdfToDocx()}
+                  disabled={disabled || !hasDoc || !loStatus?.available}
+                  title={loStatus?.installHint}
+                >
+                  PDF 转 Word…
+                </button>
+                {loStatus && !loStatus.available && (
+                  <span className="muted" style={{ fontSize: 11, marginLeft: 4 }} title={loStatus.installHint}>
+                    未检测到 LibreOffice（TXT/MD/HTML 可直接使用）
+                  </span>
+                )}
+              </>
+            )}
+            {mode === 'OCR与脱敏' && (
+              <>
+                <button
+                  className="primary"
+                  onClick={() => setP3Dialog({ kind: 'ocr' })}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running' || !sidecar?.ocrAvailable}
+                  title={sidecar?.ocrAvailable ? '离线 RapidOCR 识别扫描件' : '未检测到 RapidOCR'}
+                >
+                  本地 OCR 识别…
+                </button>
+                <button
+                  onClick={() => setP3Dialog({ kind: 'preprocess' })}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running' || !sidecar?.cv2Available}
+                >
+                  纠偏/去阴影/去水印…
+                </button>
+                <span className="sub-divider" />
+                <button
+                  className={redactMode ? 'active-tool' : ''}
+                  onClick={() => setRedactMode((v) => !v)}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  {redactMode ? '涂黑脱敏（拖拽框选，点击退出）' : '涂黑脱敏'}
+                </button>
+                {redactMode && (
+                  <span className="muted" style={{ fontSize: 11, marginLeft: 4 }}>
+                    在页面拖拽矩形将永久销毁框内文字与像素（保存前可 Ctrl+Z 撤销）
+                  </span>
+                )}
+              </>
+            )}
+            {mode === '安全与导出' && (
+              <>
+                <button
+                  onClick={() => setP3Dialog({ kind: 'security' })}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  加密/解密与权限…
+                </button>
+                <button
+                  onClick={() => setP3Dialog({ kind: 'compress' })}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  体积压缩…
+                </button>
+                <button
+                  onClick={() => void openMetadataDialog()}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                >
+                  元数据与隐藏信息…
+                </button>
               </>
             )}
             {MODE_HINTS[mode] && <span className="muted" style={{ fontSize: 12 }}>{MODE_HINTS[mode]}</span>}
-          </div>
-        )}
+        </div>
       </div>
 
       <main className="workspace">
@@ -1019,15 +1267,20 @@ export default function App() {
                   return ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + dir))]
                 })
               }
-              editMode={mode === '编辑'}
-              editTool={editTool}
+              editMode={mode === '编辑' || (mode === 'OCR与脱敏' && redactMode)}
+              editTool={mode === 'OCR与脱敏' && redactMode ? 'highlight' : editTool}
               parsedPages={parsedPagesForDoc}
               selectedSpanPage={spanSel.page}
               selectedSpanIds={selectedSpanIdSet}
+              selectedSpanByPage={selectedSpanByPage}
               onSelectSpans={onSelectSpans}
               onPlaceText={(p, x, y) => setEditDialog({ kind: 'text', pageIndex: p, x, y })}
               onPlaceNote={(p, x, y) => setEditDialog({ kind: 'note', pageIndex: p, x, y })}
-              onHighlight={(p, bbox) =>
+              onHighlight={(p, bbox) => {
+                if (mode === 'OCR与脱敏' && redactMode) {
+                  void handleRedactBox(p, bbox)
+                  return
+                }
                 void applyElement({
                   type: 'highlight',
                   pageIndex: p,
@@ -1035,7 +1288,7 @@ export default function App() {
                   color: '#fff275',
                   opacity: 0.35
                 })
-              }
+              }}
               onInk={(p, points) =>
                 void applyElement({
                   type: 'ink',
@@ -1204,6 +1457,32 @@ export default function App() {
         onSubmit={(payload) => {
           setEditDialog(null)
           void applyElement(payload)
+        }}
+      />
+      <P3Dialogs
+        state={p3Dialog}
+        pageCount={pageCount}
+        currentPage={page}
+        onCancel={() => setP3Dialog(null)}
+        onRunOcr={(pages, dpi) => {
+          setP3Dialog(null)
+          void handleRunOcr(pages, dpi)
+        }}
+        onRunPreprocess={(opts) => {
+          setP3Dialog(null)
+          void handleRunPreprocess(opts)
+        }}
+        onApplySecurity={(opts) => {
+          setP3Dialog(null)
+          void handleSecurity(opts)
+        }}
+        onCompress={(level) => {
+          setP3Dialog(null)
+          void handleCompress(level)
+        }}
+        onSaveMetadata={(meta) => {
+          setP3Dialog(null)
+          void handleSaveMetadata(meta)
         }}
       />
     </div>
