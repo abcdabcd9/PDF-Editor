@@ -11,3 +11,6 @@
 | D-007 | 2026-12-19 | 采纳 UES V0.1 总体架构草案为治理基线（ENGINEERING_STANDARD.md）；AI_PROTOCOL.md 的 T0–T7 名称、授权边界、禁止行为改为与其一致 | 此前 AI_PROTOCOL V0.1 的 T 阶段名为自拟，与规范不符，已更正 |
 | D-008 | 2026-12-19 | 采纳用户给定的 P0–P4 阶段规划（见 06-Execution/PHASE_PLAN.md）：P0 G0–G1/L2，P1 G2–G3/L1-L2，P2 G4–G5/L3，P3 G5–G6/L2-L3，P4 G6–G7；逐阶段推进，不一次性交付 | 控制 AI 施工范围；L3 核心模块独立隔离并完整执行 T0–T7 |
 | D-009 | 2026-12-19 | TypeScript 7 已移除 `baseUrl`，路径别名（@shared/*、@renderer/*）改为 tsconfig 中不带 baseUrl 的相对 `paths`（如 `./src/shared/*`），与 electron.vite.config.ts 的 alias 保持一致 | 安装的 typescript 版本为 7.x，沿用 baseUrl 会报 TS5102/TS5090 |
+| D-010 | 2026-12-19 | P1 引入依赖 pdf-lib、pdfjs-dist、vitest（用户在 P1 任务中授权） | 页面操作与预览所需 |
+| D-011 | 2026-12-19 | 撤销/重做采用整文档字节快照栈（上限 30 步），页面操作均在主进程以 pdf-lib 执行；覆盖原文件的二次确认由主进程原生对话框完成，写入采用临时文件+重命名 | 实现简单可靠；确认逻辑置于主进程避免被渲染层绕过。代价：大文件多步历史占内存，后续可改为差量/磁盘暂存 |
+| D-012 | 2026-12-19 | webp 图片转 PDF 由渲染层经 canvas 转 PNG 后交 pdf-lib 嵌入；PDF 导出图片由 pdf.js 在渲染层绘制 | pdf-lib 不支持 webp；主进程无 canvas |

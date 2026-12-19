@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { IpcChannels, type SidecarStatus } from '@shared/ipc'
+import { registerPdfIpc } from './ipc'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -28,6 +29,7 @@ function createWindow(): void {
 function registerIpc(): void {
   ipcMain.handle(IpcChannels.appPing, () => 'pong' as const)
   ipcMain.handle(IpcChannels.appVersion, () => app.getVersion())
+  registerPdfIpc()
   // P0 占位：Sidecar 尚未实现
   ipcMain.handle(
     IpcChannels.sidecarStatus,

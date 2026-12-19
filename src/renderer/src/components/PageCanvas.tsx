@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState } from 'react'
+import type { PDFDocumentProxy } from '../pdf'
+
+interface Props {
+  doc: PDFDocumentProxy
+  pageIndex: number
+  /** 固定缩放比例 */
+  scale?: number
+  /** 或按目标宽度（CSS px）自适应 */
+  fitWidth?: number
+  /** 未渲染前占位尺寸 */
+  placeholder: { w: number; h: number }
+  className?: string
+}
+
+/** 懒渲染单页：进入视口附近才渲染，参数变化时取消旧任务重绘 */
+export default function PageCanvas({
+  doc,
+  pageIndex,
+  scale,
+  fitWidth,
+  placeholder,
+  className
+}: Props) {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [visible, setVisible] = useState(false)
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), {
+      rootMargin: '600px 0px'
+    })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!visible) return
+    let cancelled = false
+    let task: { cancel(): void; promise: Promise<unknown> } | null = null
+    ;(async () => {
+      const page = await doc.getPage(pageIndex + 1)
+      if (cancelled) return
+      const base = page.getViewport({ scale: 1 })
+      const s = fitWidth ? fitWidth / base.width : (scale ?? 1)
+      const viewport = page.getViewport({ scale: s })
+      const dpr = window.devicePixelRatio || 1
+      // 使用适度超采样（最低 1.5×），避免低缩放下发糊（雾化），同时防止过采样导致缩小时文字过于锐利/锯齿
+      const desiredRatio = fitWidth ? Math.max(dpr, 2) : Math.max(dpr, 1.5)
+      const maxRatio = 4096 / Math.max(viewport.width, viewport.height, 1)
+      const pixelRatio = Math.max(1, Math.min(desiredRatio, 2.5, maxRatio))
+      const canvas = canvasRef.current
+      if (!canvas) return
+      canvas.width = Math.floor(viewport.width * pixelRatio)
+      canvas.height = Math.floor(viewport.height * pixelRatio)
+      canvas.style.width = `${viewport.width}px`
+      canvas.style.height = `${viewport.height}px`
+      setSize({ w: viewport.width, h: viewport.height })
+      const ctx = canvas.getContext('2d')!
+      task = page.render({
+        canvas,
+        canvasContext: ctx,
+        viewport,
+        transform: pixelRatio !== 1 ? [pixelRatio, 0, 0, pixelRatio, 0, 0] : undefined
+      })
+      try {
+        await task.promise
+      } catch {
+        /* 取消渲染会抛 RenderingCancelledException，忽略 */
+      }
+    })()
+    return () => {
+      cancelled = true
+      task?.cancel()
+    }
+  }, [visible, doc, pageIndex, scale, fitWidth])
+
+  const w = size?.w ?? placeholder.w
+  const h = size?.h ?? placeholder.h
+  return (
+    <div ref={wrapRef} className={className} style={{ width: w, height: h }}>
+      <canvas ref={canvasRef} />
+    </div>
+  )
+}
