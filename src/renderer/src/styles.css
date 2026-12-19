@@ -1,0 +1,10 @@
+html, body, #root { height: 100%; margin: 0; }
+body { font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; color: #1f2328; }
+.app { display: flex; flex-direction: column; height: 100%; }
+.tabs { display: flex; gap: 4px; padding: 8px 12px 0; background: #f0f2f5; border-bottom: 1px solid #d0d7de; }
+.tab { border: 0; padding: 8px 18px; background: transparent; cursor: pointer; border-radius: 6px 6px 0 0; font-size: 14px; }
+.tab:hover { background: #e2e6ea; }
+.tab.active { background: #fff; font-weight: 600; box-shadow: 0 -2px 0 #0969da inset; }
+.panel { flex: 1; padding: 24px; }
+.muted { color: #6e7781; }
+.status { padding: 4px 12px; font-size: 12px; background: #f6f8fa; border-top: 1px solid #d0d7de; }
