@@ -1,10 +1,19 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { IpcChannels as C, type PdfWorkstationApi } from '../shared/ipc'
+import { IpcChannels as C, type PdfWorkstationApi, type SidecarStatus } from '../shared/ipc'
 
 const api: PdfWorkstationApi = {
   ping: () => ipcRenderer.invoke(C.appPing),
   getVersion: () => ipcRenderer.invoke(C.appVersion),
   getSidecarStatus: () => ipcRenderer.invoke(C.sidecarStatus),
+  restartSidecar: () => ipcRenderer.invoke(C.sidecarRestart),
+  onSidecarStatusChange: (listener) => {
+    const handler = (_e: Electron.IpcRendererEvent, status: SidecarStatus): void => listener(status)
+    ipcRenderer.on(C.sidecarStatusChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(C.sidecarStatusChanged, handler)
+    }
+  },
+  parsePageText: (bytes, pageIndex) => ipcRenderer.invoke(C.sidecarParseText, bytes, pageIndex),
 
   getPathForFile: (file) => webUtils.getPathForFile(file),
   openPdfDialog: () => ipcRenderer.invoke(C.fileOpenDialog),

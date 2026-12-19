@@ -4,6 +4,9 @@ export const IpcChannels = {
   appPing: 'app:ping',
   appVersion: 'app:version',
   sidecarStatus: 'sidecar:status',
+  sidecarStatusChanged: 'sidecar:statusChanged',
+  sidecarRestart: 'sidecar:restart',
+  sidecarParseText: 'sidecar:parseText',
   // P1
   fileOpenDialog: 'file:openDialog',
   fileRead: 'file:read',
@@ -25,6 +28,36 @@ export type SidecarState = 'not_installed' | 'stopped' | 'starting' | 'running' 
 export interface SidecarStatus {
   state: SidecarState
   message?: string
+  version?: string
+  pymupdfVersion?: string
+  pid?: number
+  port?: number
+}
+
+export interface TextSpan {
+  id: string
+  blockIndex: number
+  lineIndex: number
+  spanIndex: number
+  text: string
+  /** [x0, y0, x1, y1]，PDF 页面逻辑点（左上角原点，y 向下） */
+  bbox: [number, number, number, number]
+  /** [x, y]，文字基线起点 */
+  origin: [number, number]
+  font: string
+  size: number
+  color: string
+  /** 角度（度），水平从左到右为 0 */
+  rotation: number
+  flags: number
+}
+
+export interface ParseTextResult {
+  pageIndex: number
+  width: number
+  height: number
+  rotation: number
+  spans: TextSpan[]
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string }
@@ -68,6 +101,9 @@ export interface PdfWorkstationApi {
   ping(): Promise<'pong'>
   getVersion(): Promise<string>
   getSidecarStatus(): Promise<SidecarStatus>
+  restartSidecar(): Promise<SidecarStatus>
+  onSidecarStatusChange(listener: (status: SidecarStatus) => void): () => void
+  parsePageText(bytes: Uint8Array, pageIndex: number): Promise<Result<ParseTextResult>>
 
   /** 从拖拽的 File 对象获取磁盘路径 */
   getPathForFile(file: File): string

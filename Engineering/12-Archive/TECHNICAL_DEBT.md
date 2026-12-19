@@ -12,3 +12,4 @@
 | TD-005 | P1 | 原生对话框流程（打开/合并/拆分写盘/导图写盘/另存/覆盖确认）无自动化测试，仅人工点测 | 回归依赖人工 | 引入 Playwright/Electron 测试并以 mock 对话框驱动主进程 IPC | P4 | OPEN |
 | TD-006 | P1 | 不支持加密 PDF；pdf-lib 对复杂 PDF（表单、签名、部分压缩流）的保真度未做样本集验证；重排/合并可能丢失书签等文档级结构 | 个别文件处理失败或丢信息 | P3 提供解密；建立样本集（07-Testing-and-QA）做回归 | P3 | OPEN |
 | TD-007 | P1 | 渲染层所有页面均建 DOM 占位并以 IntersectionObserver 懒渲染，数百页文档下 DOM 节点多；缩略图同理 | 超长文档滚动/内存开销 | 引入虚拟列表 | P4 压测时评估 | OPEN |
+| TD-008 | P2.1–P2.2 | Electron 主进程被系统强杀（如任务管理器结束进程、`SIGKILL`）时不会触发 `before-quit`，可能导致 `services/pdf-engine` 的 `python.exe` 子进程残留 | 端口/内存泄漏、孤儿进程残留 | 在 Python Sidecar 中增加父进程 PID 监控（主进程启动时传入父 PID，Sidecar 周期性检查，父进程消失则自动退出）或 Windows Job Object 绑定 | P4（或 P2 收尾前） | OPEN |

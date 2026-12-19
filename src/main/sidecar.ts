@@ -1,0 +1,331 @@
+import { app, BrowserWindow } from 'electron'
+import { spawn, type ChildProcess } from 'child_process'
+import { randomBytes } from 'crypto'
+import { existsSync } from 'fs'
+import { createServer } from 'net'
+import { join } from 'path'
+import { IpcChannels, type ParseTextResult, type SidecarStatus } from '../shared/ipc'
+
+const HEALTH_TIMEOUT_MS = 15_000
+const HEALTH_POLL_MS = 200
+const HEARTBEAT_INTERVAL_MS = 10_000
+const MAX_HEARTBEAT_FAILS = 3
+const MAX_AUTO_RESTARTS = 3
+const REQUEST_TIMEOUT_MS = 15_000
+
+function getSidecarPaths(): { dir: string; python: string; script: string } {
+  // 开发模式下 app.getAppPath() 指向项目根目录；打包后指向 resources/app.asar
+  const base = app.isPackaged ? process.resourcesPath : app.getAppPath()
+  const dir = join(base, 'services', 'pdf-engine')
+  const python =
+    process.platform === 'win32'
+      ? join(dir, '.venv', 'Scripts', 'python.exe')
+      : join(dir, '.venv', 'bin', 'python')
+  const script = join(dir, 'main.py')
+  return { dir, python, script }
+}
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer()
+    srv.unref()
+    srv.on('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address()
+      const port = typeof addr === 'object' && addr ? addr.port : 0
+      srv.close(() => (port ? resolve(port) : reject(new Error('无法分配空闲端口'))))
+    })
+  })
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+class SidecarManager {
+  private proc: ChildProcess | null = null
+  private port = 0
+  private token = ''
+  private status: SidecarStatus = { state: 'stopped' }
+  private heartbeatTimer: NodeJS.Timeout | null = null
+  private heartbeatFails = 0
+  private restartCount = 0
+  private shuttingDown = false
+  private startPromise: Promise<SidecarStatus> | null = null
+
+  public getStatus(): SidecarStatus {
+    return this.status
+  }
+
+  private setStatus(next: SidecarStatus): void {
+    this.status = next
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IpcChannels.sidecarStatusChanged, next)
+      }
+    }
+  }
+
+  public start(): Promise<SidecarStatus> {
+    if (this.startPromise) return this.startPromise
+    this.startPromise = this.doStart().finally(() => {
+      this.startPromise = null
+    })
+    return this.startPromise
+  }
+
+  private async doStart(): Promise<SidecarStatus> {
+    this.shuttingDown = false
+    const { dir, python, script } = getSidecarPaths()
+    if (!existsSync(python) || !existsSync(script)) {
+      const s: SidecarStatus = {
+        state: 'not_installed',
+        message: '未检测到 services/pdf-engine/.venv 或 main.py'
+      }
+      this.setStatus(s)
+      return s
+    }
+
+    this.stopHeartbeat()
+    if (this.proc) await this.killProcessTree(this.proc)
+
+    this.setStatus({ state: 'starting', message: '正在启动 Python 引擎…' })
+
+    let port: number
+    try {
+      port = await getFreePort()
+    } catch (e) {
+      const s: SidecarStatus = { state: 'error', message: `分配端口失败：${(e as Error).message}` }
+      this.setStatus(s)
+      return s
+    }
+
+    const token = randomBytes(32).toString('hex')
+    this.port = port
+    this.token = token
+
+    const child = spawn(python, [script, '--host', '127.0.0.1', '--port', String(port)], {
+      cwd: dir,
+      env: { ...process.env, SIDECAR_TOKEN: token, PYTHONUNBUFFERED: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true
+    })
+    this.proc = child
+
+    let stderrBuf = ''
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderrBuf = (stderrBuf + chunk.toString('utf-8')).slice(-2000)
+    })
+
+    child.on('exit', (code, signal) => {
+      if (this.proc === child) this.proc = null
+      this.stopHeartbeat()
+      if (this.shuttingDown) {
+        this.setStatus({ state: 'stopped' })
+        return
+      }
+      const detail = stderrBuf.trim() || `exit code=${code} signal=${signal}`
+      void this.handleCrash(`Sidecar 异常退出：${detail}`)
+    })
+
+    child.on('error', (err) => {
+      if (this.proc === child) this.proc = null
+      this.stopHeartbeat()
+      if (!this.shuttingDown) {
+        void this.handleCrash(`Sidecar 启动失败：${err.message}`)
+      }
+    })
+
+    const ready = await this.waitForHealth(port, child)
+    if (!ready) {
+      await this.killProcessTree(child)
+      if (this.proc === child) this.proc = null
+      const s: SidecarStatus = {
+        state: 'error',
+        message: stderrBuf.trim() || '健康检查超时（15s）'
+      }
+      this.setStatus(s)
+      return s
+    }
+
+    this.restartCount = 0
+    this.heartbeatFails = 0
+    const next: SidecarStatus = {
+      state: 'running',
+      version: ready.version,
+      pymupdfVersion: ready.pymupdfVersion,
+      pid: ready.pid ?? child.pid,
+      port
+    }
+    this.setStatus(next)
+    this.startHeartbeat()
+    return next
+  }
+
+  private async waitForHealth(
+    port: number,
+    child: ChildProcess
+  ): Promise<{ version?: string; pymupdfVersion?: string; pid?: number } | null> {
+    const deadline = Date.now() + HEALTH_TIMEOUT_MS
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null || this.shuttingDown) return null
+      const res = await this.fetchHealth(port)
+      if (res) return res
+      await sleep(HEALTH_POLL_MS)
+    }
+    return null
+  }
+
+  private async fetchHealth(
+    port: number
+  ): Promise<{ version?: string; pymupdfVersion?: string; pid?: number } | null> {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/health`, {
+        signal: AbortSignal.timeout(2000)
+      })
+      if (!r.ok) return null
+      const d = (await r.json()) as {
+        ok?: boolean
+        version?: string
+        pymupdfVersion?: string
+        pid?: number
+      }
+      return d.ok ? d : null
+    } catch {
+      return null
+    }
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat()
+    this.heartbeatTimer = setInterval(async () => {
+      if (this.shuttingDown || !this.proc || !this.port) return
+      const ok = await this.fetchHealth(this.port)
+      if (ok) {
+        this.heartbeatFails = 0
+        return
+      }
+      this.heartbeatFails++
+      if (this.heartbeatFails >= MAX_HEARTBEAT_FAILS) {
+        this.stopHeartbeat()
+        await this.handleCrash(`心跳连续 ${MAX_HEARTBEAT_FAILS} 次失败`)
+      }
+    }, HEARTBEAT_INTERVAL_MS)
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer)
+      this.heartbeatTimer = null
+    }
+  }
+
+  private async handleCrash(reason: string): Promise<void> {
+    if (this.shuttingDown) return
+    if (this.restartCount >= MAX_AUTO_RESTARTS) {
+      this.setStatus({
+        state: 'error',
+        message: `${reason}（已自动重启 ${MAX_AUTO_RESTARTS} 次仍失败，请手动重启）`
+      })
+      return
+    }
+    this.restartCount++
+    const delay = 500 * Math.pow(2, this.restartCount - 1)
+    this.setStatus({
+      state: 'starting',
+      message: `${reason}，${delay}ms 后第 ${this.restartCount} 次自动重启…`
+    })
+    await sleep(delay)
+    if (!this.shuttingDown) await this.start()
+  }
+
+  public async restart(): Promise<SidecarStatus> {
+    this.restartCount = 0
+    await this.stop()
+    return this.start()
+  }
+
+  public async stop(): Promise<void> {
+    this.shuttingDown = true
+    this.stopHeartbeat()
+    const child = this.proc
+    const port = this.port
+    const token = this.token
+    this.proc = null
+
+    if (port && token && child && child.exitCode === null) {
+      try {
+        await fetch(`http://127.0.0.1:${port}/shutdown`, {
+          method: 'POST',
+          headers: { 'X-Sidecar-Token': token },
+          signal: AbortSignal.timeout(2000)
+        })
+        await sleep(150)
+      } catch {
+        // 忽略优雅退出失败，走进程树强杀兜底
+      }
+    }
+    if (child) await this.killProcessTree(child)
+    this.setStatus({ state: 'stopped' })
+  }
+
+  private killProcessTree(child: ChildProcess): Promise<void> {
+    return new Promise((resolve) => {
+      if (!child.pid || child.exitCode !== null) {
+        resolve()
+        return
+      }
+      if (process.platform === 'win32') {
+        const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+          stdio: 'ignore',
+          windowsHide: true
+        })
+        killer.on('close', () => resolve())
+        killer.on('error', () => {
+          try {
+            child.kill('SIGKILL')
+          } catch {
+            /* ignore */
+          }
+          resolve()
+        })
+      } else {
+        try {
+          child.kill('SIGKILL')
+        } catch {
+          /* ignore */
+        }
+        resolve()
+      }
+    })
+  }
+
+  public async parsePageText(bytes: Uint8Array, pageIndex: number): Promise<ParseTextResult> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error(`Python Sidecar 未就绪（当前状态：${this.status.state}）`)
+    }
+    const form = new FormData()
+    form.append('file', new Blob([bytes.slice()], { type: 'application/pdf' }), 'doc.pdf')
+    form.append('page_index', String(pageIndex))
+
+    const res = await fetch(`http://127.0.0.1:${this.port}/v1/pdf/parse-text`, {
+      method: 'POST',
+      headers: { 'X-Sidecar-Token': this.token },
+      body: form,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    })
+
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`
+      try {
+        const err = (await res.json()) as { code?: string; message?: string }
+        if (err.message) msg = `${err.code ? `[${err.code}] ` : ''}${err.message}`
+      } catch {
+        /* ignore */
+      }
+      throw new Error(msg)
+    }
+
+    return (await res.json()) as ParseTextResult
+  }
+}
+
+export const sidecar = new SidecarManager()

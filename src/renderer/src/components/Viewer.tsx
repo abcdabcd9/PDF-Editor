@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import PageCanvas from './PageCanvas'
+import TextOverlay from './TextOverlay'
 import type { PDFDocumentProxy } from '../pdf'
+import type { ParseTextResult } from '@shared/ipc'
 
 interface Props {
   doc: PDFDocumentProxy
@@ -9,9 +11,25 @@ interface Props {
   /** 外部请求跳转：每次递增 nonce 触发 */
   jump: { page: number; nonce: number } | null
   onPageChange(i: number): void
+  editMode?: boolean
+  parsedPages?: Record<number, ParseTextResult>
+  selectedSpanPage?: number
+  selectedSpanIds?: Set<string>
+  onSelectSpans?(pageIndex: number, ids: string[], add: boolean): void
 }
 
-export default function Viewer({ doc, pageCount, scale, jump, onPageChange }: Props) {
+export default function Viewer({
+  doc,
+  pageCount,
+  scale,
+  jump,
+  onPageChange,
+  editMode,
+  parsedPages,
+  selectedSpanPage,
+  selectedSpanIds,
+  onSelectSpans
+}: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const [base, setBase] = useState<{ w: number; h: number }>({ w: 595, h: 842 })
 
@@ -48,17 +66,30 @@ export default function Viewer({ doc, pageCount, scale, jump, onPageChange }: Pr
 
   return (
     <div className="viewer" ref={scroller} onScroll={onScroll}>
-      {Array.from({ length: pageCount }, (_, i) => (
-        <div key={i} data-page={i} className="vpage">
-          <PageCanvas
-            doc={doc}
-            pageIndex={i}
-            scale={scale}
-            placeholder={{ w: base.w * scale, h: base.h * scale }}
-            className="vpage-canvas"
-          />
-        </div>
-      ))}
+      {Array.from({ length: pageCount }, (_, i) => {
+        const parsed = editMode ? parsedPages?.[i] : undefined
+        const overlay =
+          parsed && onSelectSpans ? (
+            <TextOverlay
+              parsed={parsed}
+              scale={scale}
+              selectedIds={selectedSpanPage === i && selectedSpanIds ? selectedSpanIds : new Set()}
+              onSelect={(ids, add) => onSelectSpans(i, ids, add)}
+            />
+          ) : undefined
+        return (
+          <div key={i} data-page={i} className="vpage">
+            <PageCanvas
+              doc={doc}
+              pageIndex={i}
+              scale={scale}
+              placeholder={{ w: base.w * scale, h: base.h * scale }}
+              className="vpage-canvas"
+              overlay={overlay}
+            />
+          </div>
+        )
+      })}
     </div>
   )
 }

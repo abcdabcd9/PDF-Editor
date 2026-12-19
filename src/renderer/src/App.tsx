@@ -3,8 +3,10 @@ import {
   WORK_MODES,
   type OpenedFile,
   type PageOp,
+  type ParseTextResult,
   type Result,
   type SidecarStatus,
+  type TextSpan,
   type WorkMode
 } from '@shared/ipc'
 import { currentBytes, initialState, isDirty, makeTab, reducer, type DocTab } from './store'
@@ -12,9 +14,10 @@ import { renderPageToBlob, toPngBytes, usePdfDoc } from './pdf'
 import Thumbnails from './components/Thumbnails'
 import Viewer from './components/Viewer'
 import Dialogs, { type DialogResult, type DialogState } from './components/Dialogs'
+import InspectorPanel from './components/InspectorPanel'
 
 const MODE_HINTS: Record<WorkMode, string> = {
-  编辑: '原位文本/图像编辑（P2 实现）',
+  编辑: '',
   页面: '',
   转换: '',
   OCR与脱敏: '本地 OCR、涂黑脱敏（P3 实现）',
@@ -38,6 +41,10 @@ export default function App() {
   const [page, setPage] = useState(0)
   const [jump, setJump] = useState<{ page: number; nonce: number } | null>(null)
   const [dragOver, setDragOver] = useState(false)
+  const [parseCache, setParseCache] = useState<Record<string, ParseTextResult>>({})
+  const [parseLoading, setParseLoading] = useState(false)
+  const [parseError, setParseError] = useState<string | null>(null)
+  const [spanSel, setSpanSel] = useState<{ page: number; ids: string[] }>({ page: 0, ids: [] })
 
   const tab: DocTab | null = useMemo(
     () => state.tabs.find((t) => t.id === state.activeId) ?? null,
@@ -54,11 +61,74 @@ export default function App() {
   useEffect(() => {
     window.api.getSidecarStatus().then(setSidecar)
     window.api.recentList().then(setRecent)
+    return window.api.onSidecarStatusChange(setSidecar)
   }, [])
-  useEffect(() => setPage(0), [state.activeId])
+  useEffect(() => {
+    setPage(0)
+    setSpanSel({ page: 0, ids: [] })
+  }, [state.activeId])
   useEffect(() => {
     if (docError) fail(`预览失败：${docError}`)
   }, [docError])
+
+  const cachePrefix = tab ? `${tab.id}:${tab.index}:` : ''
+  const currentParsed = tab ? parseCache[`${cachePrefix}${page}`] ?? null : null
+  const parsedPagesForDoc = useMemo(() => {
+    const out: Record<number, ParseTextResult> = {}
+    if (!tab) return out
+    for (const [k, v] of Object.entries(parseCache)) {
+      if (k.startsWith(cachePrefix)) out[v.pageIndex] = v
+    }
+    return out
+  }, [parseCache, cachePrefix, tab])
+
+  const parsePage = useCallback(
+    async (pageIdx: number, force = false): Promise<void> => {
+      if (!tab || !bytes || sidecar?.state !== 'running') return
+      const key = `${tab.id}:${tab.index}:${pageIdx}`
+      if (!force && parseCache[key]) return
+      setParseLoading(true)
+      setParseError(null)
+      const r = await window.api.parsePageText(bytes, pageIdx)
+      setParseLoading(false)
+      if (r.ok) {
+        setParseCache((prev) => ({ ...prev, [key]: r.data }))
+      } else {
+        setParseError(r.error)
+      }
+    },
+    [tab, bytes, sidecar?.state, parseCache]
+  )
+
+  // 进入编辑模式或翻页时自动解析当前页（只读）
+  useEffect(() => {
+    if (mode === '编辑' && tab && doc && sidecar?.state === 'running') {
+      void parsePage(page)
+    }
+  }, [mode, page, tab?.id, tab?.index, doc, sidecar?.state]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selectedSpanIdSet = useMemo(() => new Set(spanSel.ids), [spanSel.ids])
+  const selectedSpans: TextSpan[] = useMemo(() => {
+    const p = parsedPagesForDoc[spanSel.page]
+    if (!p || spanSel.ids.length === 0) return []
+    return p.spans.filter((s) => selectedSpanIdSet.has(s.id))
+  }, [parsedPagesForDoc, spanSel.page, spanSel.ids.length, selectedSpanIdSet])
+
+  const onSelectSpans = useCallback((pageIndex: number, ids: string[], add: boolean): void => {
+    setSpanSel((prev) => {
+      if (!add || prev.page !== pageIndex) return { page: pageIndex, ids }
+      const merged = new Set(prev.ids)
+      for (const id of ids) {
+        if (merged.has(id) && ids.length === 1) merged.delete(id)
+        else merged.add(id)
+      }
+      return { page: pageIndex, ids: [...merged] }
+    })
+  }, [])
+
+  const restartSidecar = (): void => {
+    void window.api.restartSidecar().then(setSidecar)
+  }
 
   const refreshRecent = (): void => void window.api.recentList().then(setRecent)
 
@@ -407,6 +477,17 @@ export default function App() {
           </button>
         </div>
 
+        {mode === '编辑' && (
+          <div className="group">
+            <button
+              onClick={() => void parsePage(page, true)}
+              disabled={disabled || !hasDoc || sidecar?.state !== 'running' || parseLoading}
+            >
+              解析当前页
+            </button>
+            <span className="muted">只读文本解析与属性查看（暂不写回）</span>
+          </div>
+        )}
         {mode === '页面' && (
           <div className="group">
             <button onClick={doMerge} disabled={disabled || !hasDoc}>
@@ -484,7 +565,30 @@ export default function App() {
                 }
               />
             </aside>
-            <Viewer doc={doc} pageCount={pageCount} scale={scale} jump={jump} onPageChange={setPage} />
+            <Viewer
+              doc={doc}
+              pageCount={pageCount}
+              scale={scale}
+              jump={jump}
+              onPageChange={setPage}
+              editMode={mode === '编辑'}
+              parsedPages={parsedPagesForDoc}
+              selectedSpanPage={spanSel.page}
+              selectedSpanIds={selectedSpanIdSet}
+              onSelectSpans={onSelectSpans}
+            />
+            {mode === '编辑' && (
+              <InspectorPanel
+                sidecar={sidecar}
+                pageIndex={page}
+                parsed={currentParsed}
+                loading={parseLoading}
+                error={parseError}
+                selectedSpans={selectedSpans}
+                onReparse={() => void parsePage(page, true)}
+                onRestartSidecar={restartSidecar}
+              />
+            )}
           </>
         ) : (
           <div className="welcome">
@@ -522,7 +626,26 @@ export default function App() {
         </span>
         <span className="status-right">
           {hasDoc ? `第 ${page + 1}/${pageCount} 页 · 已选 ${selected.length} 页 · ` : ''}
-          Sidecar：{sidecar ? sidecar.state : '检测中…'}
+          <span
+            className="status-sidecar"
+            title={
+              sidecar
+                ? [
+                    `状态：${sidecar.state}`,
+                    sidecar.pymupdfVersion ? `PyMuPDF ${sidecar.pymupdfVersion}` : '',
+                    sidecar.pid ? `PID ${sidecar.pid}` : '',
+                    sidecar.port ? `127.0.0.1:${sidecar.port}` : '',
+                    sidecar.message ?? ''
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : ''
+            }
+          >
+            <span className={'status-dot ' + (sidecar?.state ?? '')} />
+            Sidecar：{sidecar ? sidecar.state : '检测中…'}
+            {sidecar?.pymupdfVersion ? ` (PyMuPDF ${sidecar.pymupdfVersion})` : ''}
+          </span>
         </span>
       </footer>
 

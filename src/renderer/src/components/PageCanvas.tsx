@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PDFDocumentProxy } from '../pdf'
 
 interface Props {
@@ -11,6 +11,8 @@ interface Props {
   /** 未渲染前占位尺寸 */
   placeholder: { w: number; h: number }
   className?: string
+  /** 叠加在页面上的交互层（如编辑模式文字高亮框） */
+  overlay?: ReactNode
 }
 
 /** 懒渲染单页：进入视口附近才渲染，参数变化时取消旧任务重绘 */
@@ -20,7 +22,8 @@ export default function PageCanvas({
   scale,
   fitWidth,
   placeholder,
-  className
+  className,
+  overlay
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -81,8 +84,9 @@ export default function PageCanvas({
   const w = size?.w ?? placeholder.w
   const h = size?.h ?? placeholder.h
   return (
-    <div ref={wrapRef} className={className} style={{ width: w, height: h }}>
+    <div ref={wrapRef} className={className} style={{ width: w, height: h, position: 'relative' }}>
       <canvas ref={canvasRef} />
+      {overlay}
     </div>
   )
 }
