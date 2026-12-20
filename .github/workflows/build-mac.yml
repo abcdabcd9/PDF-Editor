@@ -42,13 +42,25 @@ jobs:
             --collect-all onnxruntime \
             --name pdf-engine main.py
 
+      - name: Generate macOS .icns icons from PNG
+        run: |
+          for name in icon pdf-doc; do
+            mkdir -p "build/${name}.iconset"
+            for sz in 16 32 128 256 512; do
+              sips -z $sz $sz "build/${name}.png" --out "build/${name}.iconset/icon_${sz}x${sz}.png" >/dev/null
+              sips -z $((sz*2)) $((sz*2)) "build/${name}.png" --out "build/${name}.iconset/icon_${sz}x${sz}@2x.png" >/dev/null
+            done
+            iconutil -c icns "build/${name}.iconset" -o "build/${name}.icns"
+            rm -rf "build/${name}.iconset"
+          done
+
       - name: Install Node deps & build macOS DMG/ZIP
         run: |
           npm ci
           npm run check:ui
           npm test
           npm run build
-          npx electron-builder --mac dmg zip
+          npx electron-builder --mac dmg zip --publish never
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
