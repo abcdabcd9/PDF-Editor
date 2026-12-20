@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\"",
     "pack:dir": "npm run build && electron-builder --dir",
-    "dist:win": "npm run build && electron-builder --win nsis"
+    "dist:win": "npm run build && electron-builder --win nsis && node scripts/clean-old-dist.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
