@@ -26,6 +26,7 @@ import {
   RotateRightIcon,
   ScanTextIcon,
   SearchIcon,
+  SettingsIcon,
   SplitIcon,
   SummaryIcon,
   SunIcon,
@@ -437,13 +438,16 @@ export const HUB_TOOLS: HubToolDef[] = [
   }
 ]
 
-export type DefaultOpenMode = 'read' | 'edit'
+import SettingsModal, { type AppSettings } from './SettingsModal'
+
+export type { DefaultOpenMode } from './SettingsModal'
 
 interface Props {
   theme: 'light' | 'dark'
   onToggleTheme: () => void
-  defaultOpenMode: DefaultOpenMode
-  onChangeDefaultOpenMode: (m: DefaultOpenMode) => void
+  settings: AppSettings
+  appVersion: string
+  onChangeSettings: (patch: Partial<AppSettings>) => void
   updateStatus?: UpdateStatus
   onCheckUpdate?: () => void
   onDownloadUpdate?: () => void
@@ -463,8 +467,9 @@ interface Props {
 export default function HomeHub({
   theme,
   onToggleTheme,
-  defaultOpenMode,
-  onChangeDefaultOpenMode,
+  settings,
+  appVersion,
+  onChangeSettings,
   updateStatus,
   onCheckUpdate,
   onDownloadUpdate,
@@ -496,12 +501,12 @@ export default function HomeHub({
   }
 
   const counts = useMemo(() => {
-    const map: Record<string, number> = { home: 6, all: HUB_TOOLS.length }
+    const map: Record<string, number> = { home: settings.frequentCount, all: HUB_TOOLS.length }
     for (const t of HUB_TOOLS) {
       map[t.category] = (map[t.category] ?? 0) + 1
     }
     return map
-  }, [])
+  }, [settings.frequentCount])
 
   const frequentTools = useMemo(() => {
     const byId = new Map(HUB_TOOLS.map((t) => [t.id, t]))
@@ -517,9 +522,9 @@ export default function HomeHub({
         const sb = db === -1 ? 999 : db
         return sa - sb
       })
-    const picked = ranked.slice(0, 6)
+    const picked = ranked.slice(0, settings.frequentCount)
     return picked.map((t) => byId.get(t.id) ?? t)
-  }, [usage])
+  }, [usage, settings.frequentCount])
 
   const filteredTools = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -565,8 +570,25 @@ export default function HomeHub({
       {/* 左侧精简工作台导航栏 */}
       <aside className="hub-rail">
         <div className="hub-brand">
-          <span className="hub-brand-mark" aria-hidden="true" />
-          <strong className="hub-brand-name">PDF 工具箱</strong>
+          <div className="hub-brand-left">
+            <span className="hub-brand-mark" aria-hidden="true" />
+            <strong className="hub-brand-name">PDF 工具箱</strong>
+          </div>
+          <button
+            className="hub-settings-icon-btn"
+            onClick={() => setSettingsOpen(true)}
+            title={
+              updateStatus?.state === 'downloaded'
+                ? '偏好设置（有新版本可安装）'
+                : '偏好设置与更新'
+            }
+            aria-label="偏好设置与更新"
+          >
+            <SettingsIcon size={15} />
+            {(updateStatus?.state === 'available' || updateStatus?.state === 'downloaded') && (
+              <span className="settings-dot" aria-hidden="true" />
+            )}
+          </button>
         </div>
 
         <nav className="hub-nav">
@@ -588,37 +610,6 @@ export default function HomeHub({
               返回已打开文档 ({openTabCount})
             </button>
           )}
-          {updateStatus && onCheckUpdate && (
-            <button
-              className="hub-update-btn"
-              disabled={updateStatus.state === 'checking' || updateStatus.state === 'downloading'}
-              title={updateStatus.message || '通过 GitHub Releases 检查新版本'}
-              onClick={() => {
-                if (updateStatus.state === 'available') onDownloadUpdate?.()
-                else if (updateStatus.state === 'downloaded') onInstallUpdate?.()
-                else onCheckUpdate()
-              }}
-            >
-              {updateStatus.state === 'checking'
-                ? '正在检查更新…'
-                : updateStatus.state === 'available'
-                  ? `下载新版本 v${updateStatus.version}`
-                  : updateStatus.state === 'downloading'
-                    ? `下载更新 ${updateStatus.percent ?? 0}%`
-                    : updateStatus.state === 'downloaded'
-                      ? '重启安装新版本'
-                      : updateStatus.state === 'not-available'
-                        ? '已是最新版本'
-                        : '检查更新'}
-            </button>
-          )}
-          <button
-            className="hub-update-btn"
-            onClick={() => setSettingsOpen(true)}
-            title="自定义默认打开模式与外观"
-          >
-            设置（默认：{defaultOpenMode === 'read' ? '阅读模式' : '编辑模式'}）
-          </button>
           <div className="hub-rail-meta">
             <div className="hub-engine-status">
               <span className={'status-dot ' + (sidecar?.state ?? '')} />
@@ -756,7 +747,7 @@ export default function HomeHub({
               </button>
             </div>
             <div className="hub-recent-list">
-              {recent.slice(0, 6).map((p) => {
+              {recent.slice(0, settings.recentCount).map((p) => {
                 const name = p.split(/[\\/]/).pop() || p
                 const dir = p.slice(0, Math.max(0, p.length - name.length - 1))
                 return (
@@ -773,54 +764,22 @@ export default function HomeHub({
 
       {dragOver && <div className="drop-overlay">释放以打开 PDF 进入编辑</div>}
       {settingsOpen && (
-        <div className="modal-backdrop" onMouseDown={() => setSettingsOpen(false)}>
-          <div className="modal" style={{ width: 'min(420px, 92vw)' }} onMouseDown={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>偏好设置</h3>
-            <div className="tool-fields" style={{ gap: 12 }}>
-              <div className="field">
-                <span>双击 PDF / 打开最近文件时的默认模式</span>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
-                  <label className="field-check">
-                    <input
-                      type="radio"
-                      name="defaultOpenMode"
-                      checked={defaultOpenMode === 'read'}
-                      onChange={() => onChangeDefaultOpenMode('read')}
-                    />
-                    <span>
-                      <strong>阅读模式</strong>（推荐，默认抓手浏览并收起属性栏，避免误改文字）
-                    </span>
-                  </label>
-                  <label className="field-check">
-                    <input
-                      type="radio"
-                      name="defaultOpenMode"
-                      checked={defaultOpenMode === 'edit'}
-                      onChange={() => onChangeDefaultOpenMode('edit')}
-                    />
-                    <span>
-                      <strong>编辑模式</strong>（直接启用选择/改字工具并展开属性栏）
-                    </span>
-                  </label>
-                </div>
-              </div>
-              <div className="field">
-                <span>外观主题</span>
-                <div style={{ marginTop: 6 }}>
-                  <button type="button" className="theme-toggle-btn" onClick={onToggleTheme}>
-                    {theme === 'dark' ? <SunIcon size={13} /> : <MoonIcon size={13} />}
-                    <span>当前：{theme === 'dark' ? '黑夜模式' : '浅色模式'}（点击切换）</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div className="modal-actions">
-              <button className="primary" onClick={() => setSettingsOpen(false)}>
-                完成
-              </button>
-            </div>
-          </div>
-        </div>
+        <SettingsModal
+          settings={settings}
+          theme={theme}
+          appVersion={appVersion}
+          updateStatus={updateStatus}
+          onChangeSettings={onChangeSettings}
+          onToggleTheme={onToggleTheme}
+          onCheckUpdate={onCheckUpdate}
+          onDownloadUpdate={onDownloadUpdate}
+          onInstallUpdate={onInstallUpdate}
+          onResetUsage={() => {
+            setUsage({})
+            saveUsage({})
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
     </div>
   )

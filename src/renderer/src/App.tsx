@@ -27,7 +27,8 @@ import Dialogs, { type DialogResult, type DialogState } from './components/Dialo
 import InspectorPanel, { type LastEditInfo } from './components/InspectorPanel'
 import EditDialogs, { type EditDialogState } from './components/EditDialogs'
 import P3Dialogs, { type P3DialogState } from './components/P3Dialogs'
-import HomeHub, { type DefaultOpenMode, type HubToolId } from './components/HomeHub'
+import HomeHub, { type HubToolId } from './components/HomeHub'
+import { DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, type AppSettings } from './components/SettingsModal'
 import StandaloneToolModal from './components/StandaloneToolModal'
 import FlowEditorModal from './components/FlowEditorModal'
 import type { EditTool } from './components/TextOverlay'
@@ -105,24 +106,53 @@ export default function App() {
     }
   }, [theme])
   const toggleTheme = (): void => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
-  const [defaultOpenMode, setDefaultOpenMode] = useState<DefaultOpenMode>(() => {
+  const [appVersion, setAppVersion] = useState('0.2.4')
+  const [settings, setSettings] = useState<AppSettings>(() => {
     try {
-      return localStorage.getItem('ues-pdf:defaultOpenMode') === 'edit' ? 'edit' : 'read'
+      const raw = localStorage.getItem('ues-pdf:settings:v1')
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<AppSettings>
+        return {
+          ...DEFAULT_SETTINGS,
+          ...parsed,
+          shortcuts: { ...DEFAULT_SHORTCUTS, ...(parsed.shortcuts ?? {}) }
+        }
+      }
+      const legacyMode = localStorage.getItem('ues-pdf:defaultOpenMode')
+      return {
+        ...DEFAULT_SETTINGS,
+        defaultOpenMode: legacyMode === 'edit' ? 'edit' : 'read'
+      }
     } catch {
-      return 'read'
+      return DEFAULT_SETTINGS
     }
   })
-  const changeDefaultOpenMode = (m: DefaultOpenMode): void => {
-    setDefaultOpenMode(m)
-    try {
-      localStorage.setItem('ues-pdf:defaultOpenMode', m)
-    } catch {
-      /* ignore */
-    }
+  const updateSettings = (patch: Partial<AppSettings>): void => {
+    setSettings((prev) => {
+      const next: AppSettings = {
+        ...prev,
+        ...patch,
+        shortcuts: patch.shortcuts ? { ...prev.shortcuts, ...patch.shortcuts } : prev.shortcuts
+      }
+      try {
+        localStorage.setItem('ues-pdf:settings:v1', JSON.stringify(next))
+      } catch {
+        /* ignore */
+      }
+      return next
+    })
   }
+  useEffect(() => {
+    void window.api.getVersion().then((v) => v && setAppVersion(v)).catch(() => undefined)
+  }, [])
+  useEffect(() => {
+    document.documentElement.dataset.density = settings.density
+  }, [settings.density])
   const applyOpenMode = (override?: 'read' | 'edit'): void => {
-    const target = override ?? defaultOpenMode
+    const target = override ?? settings.defaultOpenMode
     setMode('编辑')
+    setScale(settings.defaultZoom)
+    setShowSidebar(settings.showSidebarByDefault)
     if (target === 'read') {
       setEditTool('pan')
       setShowInspector(false)
@@ -930,31 +960,44 @@ export default function App() {
         return
       }
     }
-    if (!(e.ctrlKey || e.metaKey)) return
-    const k = e.key.toLowerCase()
-    if (k === 'f') {
+    const matchCombo = (ev: KeyboardEvent, combo: string): boolean => {
+      const parts = combo.split('+').map((p) => p.trim().toLowerCase())
+      const needCtrl = parts.includes('ctrl') || parts.includes('cmd')
+      const needShift = parts.includes('shift')
+      const needAlt = parts.includes('alt')
+      const keyPart = parts.find((p) => !['ctrl', 'cmd', 'shift', 'alt'].includes(p)) ?? ''
+      if (needCtrl !== (ev.ctrlKey || ev.metaKey)) return false
+      if (needShift !== ev.shiftKey) return false
+      if (needAlt !== ev.altKey) return false
+      return ev.key.toLowerCase() === keyPart
+    }
+    const sc = settings.shortcuts
+    if (matchCombo(e, sc.search)) {
       e.preventDefault()
       setSearchOpen(true)
       setTimeout(() => searchInputRef.current?.focus(), 0)
       return
     }
     if (inInput) return
-    if (k === 'o') {
+    if (matchCombo(e, sc.home)) {
+      e.preventDefault()
+      setView((v) => (v === 'home' ? 'editor' : 'home'))
+    } else if (matchCombo(e, sc.open)) {
       e.preventDefault()
       void openDialog()
-    } else if (k === 'z' && !e.shiftKey) {
+    } else if (matchCombo(e, sc.undo)) {
       e.preventDefault()
       undo()
-    } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+    } else if (matchCombo(e, sc.redo) || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'z')) {
       e.preventDefault()
       redo()
-    } else if (k === 's' && !e.shiftKey) {
-      e.preventDefault()
-      void saveDirect()
-    } else if (k === 's' && e.shiftKey) {
+    } else if (matchCombo(e, sc.saveAs)) {
       e.preventDefault()
       void saveCopy()
-    } else if (k === 'w' && tab) {
+    } else if (matchCombo(e, sc.save)) {
+      e.preventDefault()
+      void saveDirect()
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w' && tab) {
       e.preventDefault()
       closeTab(tab)
     }
@@ -1021,8 +1064,9 @@ export default function App() {
         <HomeHub
           theme={theme}
           onToggleTheme={toggleTheme}
-          defaultOpenMode={defaultOpenMode}
-          onChangeDefaultOpenMode={changeDefaultOpenMode}
+          settings={settings}
+          appVersion={appVersion}
+          onChangeSettings={updateSettings}
           updateStatus={updateStatus}
           onCheckUpdate={() => void window.api.checkForUpdates()}
           onDownloadUpdate={() => void window.api.downloadUpdate()}
@@ -1050,6 +1094,8 @@ export default function App() {
             toolId={activeHubTool}
             sidecar={sidecar}
             loStatus={loStatus}
+            defaultImageFormat={settings.defaultImageFormat}
+            defaultCompressLevel={settings.defaultCompressLevel}
             onLoStatusChange={setLoStatus}
             onClose={() => setActiveHubTool(null)}
             onOpenInEditor={(f) => {

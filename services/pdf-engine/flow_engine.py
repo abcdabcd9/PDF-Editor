@@ -239,6 +239,7 @@ def extract_flow_ir(doc: pymupdf.Document, max_pages: int = 40) -> dict[str, Any
                     "bold": style["bold"],
                     "italic": style["italic"],
                     "align": align,
+                    "indent": round(max(0.0, min(140.0, first["x0"] - left_ref)), 1) if align == "left" else 0.0,
                     "lineHeight": 1.38,
                     "spaceAfter": space_after,
                 }
@@ -448,13 +449,15 @@ def render_flow_pdf(
         bold = bool(blk.get("bold", False))
         italic = bool(blk.get("italic", False))
         align = str(blk.get("align", "left"))
+        indent = max(0.0, min(max_w * 0.45, float(blk.get("indent", 0.0)))) if align == "left" else 0.0
+        eff_max_w = max(60.0, max_w - indent)
 
         ckey = (font_name, bold, italic, _has_non_latin1(text))
         if ckey not in font_cache:
             font_cache[ckey] = _resolve_render_font(font_name, bold, italic, text)
         font_obj, font_alias, font_file = font_cache[ckey]
 
-        wrapped = _wrap_text(text, font_obj, fontsize, max_w)
+        wrapped = _wrap_text(text, font_obj, fontsize, eff_max_w)
         # 在页面上注册字体（若是系统字体文件，每个页面使用独立别名防 subset 冲突）
         page_font_alias = font_alias
         registered_on_page: set[int] = set()
@@ -477,7 +480,7 @@ def render_flow_pdf(
                 elif align == "right":
                     lx = m_left + max(0.0, max_w - lw)
                 else:
-                    lx = m_left
+                    lx = m_left + indent
                 baseline_y = y + fontsize * 0.85
                 page.insert_text(
                     (lx, baseline_y),

@@ -548,16 +548,8 @@ async def add_element_endpoint(
                 doc.subset_fonts()
             except Exception:
                 pass
-        # TD-010：多次移位/插行后清理冗余内容流与未引用 Form XObject，避免渲染越来越慢
-        if el_type == "shiftContent":
-            try:
-                for p_i in range(doc.page_count):
-                    doc[p_i].clean_contents()
-            except Exception:
-                pass
-            out_bytes = doc.tobytes(garbage=4, clean=True, deflate=True)
-        else:
-            out_bytes = doc.tobytes(garbage=3, deflate=True)
+        # 安全保存：不对含嵌套 show_pdf_page 的页面强制 clean_contents()，避免图形状态/坐标变换错乱
+        out_bytes = doc.tobytes(garbage=3, deflate=True)
         return Response(
             content=out_bytes,
             media_type="application/pdf",

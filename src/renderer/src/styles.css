@@ -1120,8 +1120,186 @@ input:focus, select:focus, textarea:focus {
 .hub-brand {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 8px 10px;
+}
+
+.hub-brand-left {
+  display: flex;
+  align-items: center;
   gap: 9px;
-  padding: 4px 10px 8px;
+  min-width: 0;
+}
+
+.hub-settings-icon-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 160ms var(--ease-glass);
+}
+.hub-settings-icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.settings-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-surface-solid);
+}
+
+/* 紧凑界面密度 */
+:root[data-density='compact'] .hub-main { gap: 12px; padding: 4px 6px 10px 2px; }
+:root[data-density='compact'] .hub-hero { padding: 14px 18px; }
+:root[data-density='compact'] .hub-featured-card { padding: 11px 13px; }
+:root[data-density='compact'] .hub-tool-card { padding: 9px 11px; }
+:root[data-density='compact'] .hub-recent-item { padding: 7px 10px; }
+:root[data-density='compact'] .settings-row { padding: 8px 12px; }
+
+/* 设置中心弹窗（SettingsModal） */
+.settings-modal {
+  width: min(680px, 94vw);
+  min-height: 410px;
+  max-height: 84vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+}
+.settings-nav {
+  width: 168px;
+  flex-shrink: 0;
+  background: var(--bg-subtle);
+  border-right: 1px solid var(--border);
+  padding: 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.settings-nav-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  padding: 0 10px 10px;
+}
+.settings-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-align: left;
+  transition: all 150ms var(--ease-glass);
+}
+.settings-nav-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.settings-nav-item.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.settings-content {
+  flex: 1;
+  min-width: 0;
+  padding: 18px 22px 16px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.settings-pane h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.settings-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.settings-card {
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-row:last-child {
+  border-bottom: 0;
+}
+.settings-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.settings-row-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.settings-row-text span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.settings-row select,
+.settings-row button:not(.theme-toggle-btn) {
+  padding: 5px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.settings-row button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.shortcut-btn {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  min-width: 108px;
+  text-align: center;
+}
+.shortcut-btn.recording {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  background: var(--accent-soft) !important;
 }
 
 .hub-brand-mark {

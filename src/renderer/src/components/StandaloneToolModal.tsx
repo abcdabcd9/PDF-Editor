@@ -16,6 +16,8 @@ interface Props {
   toolId: HubToolId
   sidecar: SidecarStatus | null
   loStatus: LibreOfficeStatus | null
+  defaultImageFormat?: 'jpeg' | 'png' | 'webp'
+  defaultCompressLevel?: 'low' | 'medium' | 'high'
   onLoStatusChange?: (s: LibreOfficeStatus) => void
   onClose: () => void
   onOpenInEditor: (file: OpenedFile) => void
@@ -95,6 +97,8 @@ export default function StandaloneToolModal({
   toolId,
   sidecar,
   loStatus,
+  defaultImageFormat = 'jpeg',
+  defaultCompressLevel = 'medium',
   onLoStatusChange,
   onClose,
   onOpenInEditor
@@ -120,9 +124,9 @@ export default function StandaloneToolModal({
   const [splitEvery, setSplitEvery] = useState(1)
   const [splitMode, setSplitMode] = useState<'ranges' | 'every'>('ranges')
   const [rotateDeg, setRotateDeg] = useState<90 | -90 | 180>(90)
-  const [compressLevel, setCompressLevel] = useState<'low' | 'medium' | 'high'>('medium')
+  const [compressLevel, setCompressLevel] = useState<'low' | 'medium' | 'high'>(defaultCompressLevel)
   const [ocrDpi, setOcrDpi] = useState(200)
-  const [imgFormat, setImgFormat] = useState<'jpeg' | 'png' | 'webp'>('jpeg')
+  const [imgFormat, setImgFormat] = useState<'jpeg' | 'png' | 'webp'>(defaultImageFormat)
   const [imgDpi, setImgDpi] = useState(150)
   const [wmText, setWmText] = useState('机密文件')
   const [wmOpacity, setWmOpacity] = useState(0.25)
