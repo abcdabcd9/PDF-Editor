@@ -346,7 +346,7 @@ export default function App() {
     }
   }, [sidecar?.state, fonts.length])
 
-  // 文档打开或变更时自动识别本文件正在使用的字体
+  // 文档打开或切换时自动识别本文件正在使用的字体（不在每次小编辑后重复全量扫描所有页面）
   useEffect(() => {
     if (!tab || !bytes || sidecar?.state !== 'running') {
       setDocFonts([])
@@ -359,7 +359,7 @@ export default function App() {
     return () => {
       alive = false
     }
-  }, [tab?.id, tab?.index, sidecar?.state]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tab?.id, sidecar?.state]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const runSearch = useCallback(
     async (q: string): Promise<void> => {

@@ -32,8 +32,23 @@ FONT_ALIASES: dict[str, list[str]] = {
     "segoeui": ["segoeui"],
 }
 
-# 缓存系统字体扫描结果
+# 缓存系统字体扫描结果、字体对象与原字体匹配结果（避免每次编辑重复从磁盘加载 10MB+ CJK .ttc）
 _FONT_CACHE: list[dict[str, str]] | None = None
+_FONT_OBJ_CACHE: dict[str, pymupdf.Font | None] = {}
+_MATCH_CACHE: dict[tuple[str, str], tuple[str, str] | None] = {}
+
+
+def _get_font_obj(font_path: str) -> pymupdf.Font | None:
+    if not font_path:
+        return None
+    if font_path in _FONT_OBJ_CACHE:
+        return _FONT_OBJ_CACHE[font_path]
+    try:
+        fobj = pymupdf.Font(fontfile=font_path)
+    except Exception:
+        fobj = None
+    _FONT_OBJ_CACHE[font_path] = fobj
+    return fobj
 
 
 def _norm_font_name(name: str) -> str:
@@ -121,11 +136,13 @@ def list_system_fonts() -> list[dict[str, str]]:
 
 
 def _font_covers_text(font_path: str, text: str) -> bool:
-    """检查字体是否包含文本中的全部非空白字符字形。"""
+    """检查字体是否包含文本中的全部非空白字符字形（带内存字体对象缓存）。"""
     if not text or not font_path:
         return True
+    fobj = _get_font_obj(font_path)
+    if fobj is None:
+        return False
     try:
-        fobj = pymupdf.Font(fontfile=font_path)
         for ch in text:
             if ch.isspace():
                 continue
@@ -137,9 +154,12 @@ def _font_covers_text(font_path: str, text: str) -> bool:
 
 
 def match_system_font(orig_font: str, text: str) -> tuple[str, str] | None:
-    """按 PDF 原字体名模糊匹配本机已安装字体（含中英文别名）。"""
+    """按 PDF 原字体名模糊匹配本机已安装字体（含中英文别名与缓存）。"""
     if not orig_font:
         return None
+    cache_key = (orig_font, text)
+    if cache_key in _MATCH_CACHE:
+        return _MATCH_CACHE[cache_key]
     fonts = list_system_fonts()
     if not fonts:
         return None
@@ -157,7 +177,9 @@ def match_system_font(orig_font: str, text: str) -> tuple[str, str] | None:
     for cand in candidates:
         for f in fonts:
             if _norm_font_name(f["name"]) == cand and _font_covers_text(f["path"], text):
-                return f["name"], f["path"]
+                res = (f["name"], f["path"])
+                _MATCH_CACHE[cache_key] = res
+                return res
 
     # 2. 包含匹配
     for cand in candidates:
@@ -166,8 +188,11 @@ def match_system_font(orig_font: str, text: str) -> tuple[str, str] | None:
         for f in fonts:
             fn = _norm_font_name(f["name"])
             if (cand in fn or fn in cand) and _font_covers_text(f["path"], text):
-                return f["name"], f["path"]
+                res = (f["name"], f["path"])
+                _MATCH_CACHE[cache_key] = res
+                return res
 
+    _MATCH_CACHE[cache_key] = None
     return None
 
 
