@@ -53,6 +53,9 @@ const api: PdfWorkstationApi = {
     ipcRenderer.invoke(C.sidecarSummarize, bytes, maxSentences, maxKeywords),
   listFormFields: (bytes) => ipcRenderer.invoke(C.sidecarFormsList, bytes),
   fillFormFields: (bytes, values) => ipcRenderer.invoke(C.sidecarFormsFill, bytes, values),
+  extractFlowIr: (bytes) => ipcRenderer.invoke(C.sidecarFlowExtract, bytes),
+  renderFlowPdf: (ir, sourceBytes, keepVerticalMargin) =>
+    ipcRenderer.invoke(C.sidecarFlowRender, ir, sourceBytes, keepVerticalMargin),
   saveTextFile: (content, suggestedName, ext) =>
     ipcRenderer.invoke(C.fileSaveText, content, suggestedName, ext),
   consumePendingOpenFiles: () => ipcRenderer.invoke(C.fileConsumePendingOpen),

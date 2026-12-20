@@ -49,6 +49,7 @@ from hub_ops import (
     repair_pdf_bytes,
     summarize_pdf_doc,
 )
+from flow_engine import extract_flow_ir, render_flow_pdf
 
 SERVICE_NAME = "ues-pdf-engine"
 SERVICE_VERSION = "0.1.0"
@@ -734,6 +735,42 @@ async def forms_fill_endpoint(
         )
     finally:
         doc.close()
+
+
+@app.post("/v1/pdf/flow/extract", dependencies=[Depends(verify_token)])
+async def flow_extract_endpoint(file: UploadFile = File(...)) -> JSONResponse:
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        return JSONResponse(content=extract_flow_ir(doc))
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/flow/render", dependencies=[Depends(verify_token)])
+async def flow_render_endpoint(
+    payload: str = Form(...),
+    keepVerticalMargin: str = Form(default="true"),
+    source: UploadFile | None = File(default=None),
+) -> Response:
+    try:
+        ir = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+    src_bytes = await source.read() if source is not None else None
+    keep_vm = keepVerticalMargin.lower() not in ("false", "0", "no")
+    try:
+        out_bytes, meta = render_flow_pdf(ir, source_bytes=src_bytes, keep_vertical_margin=keep_vm)
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={
+                "X-Flow-Pages": str(meta["pageCount"]),
+                "X-Flow-Blocks": str(meta["blocksRendered"]),
+            },
+        )
+    except Exception as exc:
+        raise ApiError(500, "FLOW_RENDER_FAILED", f"流式重排渲染失败：{exc}") from exc
 
 
 def _start_parent_watchdog(parent_pid: int) -> None:

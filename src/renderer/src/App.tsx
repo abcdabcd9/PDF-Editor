@@ -29,6 +29,7 @@ import EditDialogs, { type EditDialogState } from './components/EditDialogs'
 import P3Dialogs, { type P3DialogState } from './components/P3Dialogs'
 import HomeHub, { type HubToolId } from './components/HomeHub'
 import StandaloneToolModal from './components/StandaloneToolModal'
+import FlowEditorModal from './components/FlowEditorModal'
 import type { EditTool } from './components/TextOverlay'
 import {
   CompressIcon,
@@ -107,6 +108,7 @@ export default function App() {
 
   const [view, setView] = useState<'home' | 'editor'>('home')
   const [activeHubTool, setActiveHubTool] = useState<HubToolId | null>(null)
+  const [flowOpen, setFlowOpen] = useState(false)
   const [mode, setMode] = useState<WorkMode>('编辑')
   const [sidecar, setSidecar] = useState<SidecarStatus | null>(null)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
@@ -1256,6 +1258,16 @@ export default function App() {
                 <span className="sub-divider" />
                 <button
                   className="icon-btn"
+                  onClick={() => setFlowOpen(true)}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                  title="Word 式流式重排编辑（自动折行与跨页顺延，不拉长单页）"
+                >
+                  <ShiftLinesIcon />
+                  <span>流式重排</span>
+                </button>
+                <span className="sub-divider" />
+                <button
+                  className="icon-btn"
                   onClick={() => void insertImageElement()}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
                 >
@@ -1761,6 +1773,18 @@ export default function App() {
           else void doExportImages(r)
         }}
       />
+      {flowOpen && bytes && tab && (
+        <FlowEditorModal
+          sourceBytes={bytes}
+          fileName={tab.name}
+          onClose={() => setFlowOpen(false)}
+          onApply={(outBytes, pages) => {
+            invalidateTabCache(tab.id)
+            dispatch({ type: 'push', id: tab.id, bytes: outBytes })
+            info(`已应用流式重排（共 ${pages} 页，可按 Ctrl+Z 撤销）`)
+          }}
+        />
+      )}
       <EditDialogs
         state={editDialog}
         fonts={fonts}

@@ -12,6 +12,8 @@ import {
   type EditTextRequest,
   type EditTextResult,
   type ElementPayload,
+  type FlowIr,
+  type FlowRenderResult,
   type FormField,
   type OcrResult,
   type OpenedFile,
@@ -409,6 +411,31 @@ function registerIpc(): void {
     ): Promise<Result<{ bytes: Uint8Array; updated: number }>> => {
       try {
         return { ok: true, data: await sidecar.fillFormFields(bytes, values) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarFlowExtract,
+    async (_e, bytes: Uint8Array): Promise<Result<FlowIr>> => {
+      try {
+        return { ok: true, data: await sidecar.extractFlowIr(bytes) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarFlowRender,
+    async (
+      _e,
+      ir: FlowIr,
+      sourceBytes?: Uint8Array,
+      keepVerticalMargin = true
+    ): Promise<Result<FlowRenderResult>> => {
+      try {
+        return { ok: true, data: await sidecar.renderFlowPdf(ir, sourceBytes, keepVerticalMargin) }
       } catch (e) {
         return { ok: false, error: (e as Error).message || String(e) }
       }

@@ -34,6 +34,8 @@ export const IpcChannels = {
   sidecarSummarize: 'sidecar:summarize',
   sidecarFormsList: 'sidecar:formsList',
   sidecarFormsFill: 'sidecar:formsFill',
+  sidecarFlowExtract: 'sidecar:flowExtract',
+  sidecarFlowRender: 'sidecar:flowRender',
   convertToPdfA: 'convert:toPdfA',
   fileSaveText: 'file:saveText',
   // 默认打开关联与开源自动更新
@@ -397,6 +399,50 @@ export interface UpdateStatus {
   message?: string
 }
 
+export interface FlowParagraphBlock {
+  id: string
+  type: 'paragraph'
+  srcPage?: number
+  text: string
+  font: string
+  size: number
+  color: string
+  bold: boolean
+  italic: boolean
+  align: 'left' | 'center' | 'right'
+  lineHeight: number
+  spaceAfter: number
+}
+
+export interface FlowImageBlock {
+  id: string
+  type: 'image'
+  srcPage?: number
+  width: number
+  height: number
+  align: 'left' | 'center' | 'right'
+  spaceAfter: number
+  dataUrl: string
+}
+
+export type FlowBlock = FlowParagraphBlock | FlowImageBlock
+
+export interface FlowIr {
+  pageWidth: number
+  pageHeight: number
+  margins: { top: number; right: number; bottom: number; left: number }
+  sourcePages: number
+  hasVerticalMargin: boolean
+  verticalMarginX: number | null
+  blocks: FlowBlock[]
+}
+
+export interface FlowRenderResult {
+  bytes: Uint8Array
+  pageCount: number
+  blocksRendered: number
+}
+
 export interface PdfWorkstationApi {
   ping(): Promise<'pong'>
   getVersion(): Promise<string>
@@ -448,6 +494,8 @@ export interface PdfWorkstationApi {
   summarizePdf(bytes: Uint8Array, maxSentences?: number, maxKeywords?: number): Promise<Result<SummarizeResult>>
   listFormFields(bytes: Uint8Array): Promise<Result<FormField[]>>
   fillFormFields(bytes: Uint8Array, values: Record<string, string | boolean>): Promise<Result<{ bytes: Uint8Array; updated: number }>>
+  extractFlowIr(bytes: Uint8Array): Promise<Result<FlowIr>>
+  renderFlowPdf(ir: FlowIr, sourceBytes?: Uint8Array, keepVerticalMargin?: boolean): Promise<Result<FlowRenderResult>>
   saveTextFile(content: string, suggestedName: string, ext: 'md' | 'txt' | 'html'): Promise<Result<{ path: string } | null>>
   // 默认打开关联与自动更新
   consumePendingOpenFiles(): Promise<string[]>

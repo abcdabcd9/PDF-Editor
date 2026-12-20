@@ -13,6 +13,8 @@ import {
   type EditTextRequest,
   type EditTextResult,
   type ElementPayload,
+  type FlowIr,
+  type FlowRenderResult,
   type FormField,
   type OcrResult,
   type ParseTextResult,
@@ -718,6 +720,48 @@ class SidecarManager {
     return {
       bytes: new Uint8Array(await res.arrayBuffer()),
       updated: Number(res.headers.get('X-Fields-Updated') || 0)
+    }
+  }
+
+  public async extractFlowIr(bytes: Uint8Array): Promise<FlowIr> {
+    const res = await this.postPdfForm('/v1/pdf/flow/extract', bytes, {}, 60_000)
+    return (await res.json()) as FlowIr
+  }
+
+  public async renderFlowPdf(
+    ir: FlowIr,
+    sourceBytes?: Uint8Array,
+    keepVerticalMargin = true
+  ): Promise<FlowRenderResult> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error(`Python Sidecar 未就绪（当前状态：${this.status.state}）`)
+    }
+    const form = new FormData()
+    form.append('payload', JSON.stringify(ir))
+    form.append('keepVerticalMargin', keepVerticalMargin ? 'true' : 'false')
+    if (sourceBytes) {
+      form.append('source', new Blob([sourceBytes.slice()], { type: 'application/pdf' }), 'src.pdf')
+    }
+    const res = await fetch(`http://127.0.0.1:${this.port}/v1/pdf/flow/render`, {
+      method: 'POST',
+      headers: { 'X-Sidecar-Token': this.token },
+      body: form,
+      signal: AbortSignal.timeout(90_000)
+    })
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`
+      try {
+        const err = (await res.json()) as { code?: string; message?: string }
+        if (err.message) msg = `${err.code ? `[${err.code}] ` : ''}${err.message}`
+      } catch {
+        /* ignore */
+      }
+      throw new Error(msg)
+    }
+    return {
+      bytes: new Uint8Array(await res.arrayBuffer()),
+      pageCount: Number(res.headers.get('X-Flow-Pages') || 1),
+      blocksRendered: Number(res.headers.get('X-Flow-Blocks') || 0)
     }
   }
 }
