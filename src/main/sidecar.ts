@@ -33,16 +33,27 @@ const MAX_HEARTBEAT_FAILS = 3
 const MAX_AUTO_RESTARTS = 3
 const REQUEST_TIMEOUT_MS = 15_000
 
-function getSidecarPaths(): { dir: string; python: string; script: string } {
-  // 开发模式下 app.getAppPath() 指向项目根目录；打包后指向 resources/app.asar
-  const base = app.isPackaged ? process.resourcesPath : app.getAppPath()
-  const dir = join(base, 'services', 'pdf-engine')
+function getSidecarPaths(): { dir: string; executable: string; args: string[]; exists: boolean } {
+  if (app.isPackaged) {
+    const dir = join(process.resourcesPath, 'pdf-engine')
+    const bundledExe = join(dir, 'pdf-engine.exe')
+    if (existsSync(bundledExe)) {
+      return { dir, executable: bundledExe, args: [], exists: true }
+    }
+    const python =
+      process.platform === 'win32'
+        ? join(dir, '.venv', 'Scripts', 'python.exe')
+        : join(dir, '.venv', 'bin', 'python')
+    const script = join(dir, 'main.py')
+    return { dir, executable: python, args: [script], exists: existsSync(python) && existsSync(script) }
+  }
+  const dir = join(app.getAppPath(), 'services', 'pdf-engine')
   const python =
     process.platform === 'win32'
       ? join(dir, '.venv', 'Scripts', 'python.exe')
       : join(dir, '.venv', 'bin', 'python')
   const script = join(dir, 'main.py')
-  return { dir, python, script }
+  return { dir, executable: python, args: [script], exists: existsSync(python) && existsSync(script) }
 }
 
 function getFreePort(): Promise<number> {
@@ -94,11 +105,11 @@ class SidecarManager {
 
   private async doStart(): Promise<SidecarStatus> {
     this.shuttingDown = false
-    const { dir, python, script } = getSidecarPaths()
-    if (!existsSync(python) || !existsSync(script)) {
+    const { dir, executable, args, exists } = getSidecarPaths()
+    if (!exists) {
       const s: SidecarStatus = {
         state: 'not_installed',
-        message: '未检测到 services/pdf-engine/.venv 或 main.py'
+        message: '未检测到 pdf-engine.exe 或 services/pdf-engine/.venv'
       }
       this.setStatus(s)
       return s
@@ -123,8 +134,8 @@ class SidecarManager {
     this.token = token
 
     const child = spawn(
-      python,
-      [script, '--host', '127.0.0.1', '--port', String(port), '--parent-pid', String(process.pid)],
+      executable,
+      [...args, '--host', '127.0.0.1', '--port', String(port), '--parent-pid', String(process.pid)],
       {
         cwd: dir,
         env: { ...process.env, SIDECAR_TOKEN: token, PYTHONUNBUFFERED: '1' },

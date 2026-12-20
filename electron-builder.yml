@@ -12,15 +12,10 @@ files:
   - '!**/*.map'
   - '!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}'
 
-# Python Sidecar（外置到 resources/pdf-engine，排除 .venv 与 __pycache__ 以避免安装包臃肿）
+# 内置 PyInstaller 独立 Python 引擎（免安装 Python，含 PyMuPDF / RapidOCR / OpenCV / openpyxl / python-pptx）
 extraResources:
-  - from: services/pdf-engine
+  - from: services/pdf-engine/dist/pdf-engine
     to: pdf-engine
-    filter:
-      - '*.py'
-      - 'requirements*.txt'
-      - '!**/.venv/**'
-      - '!**/__pycache__/**'
 
 win:
   target:

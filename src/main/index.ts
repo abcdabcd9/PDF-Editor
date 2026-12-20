@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
 import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
@@ -35,6 +35,7 @@ function createWindow(): void {
     height: 800,
     show: false,
     title: 'PDF编辑器',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -447,6 +448,7 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(null)
   registerIpc()
   createWindow()
   void sidecar.start()
