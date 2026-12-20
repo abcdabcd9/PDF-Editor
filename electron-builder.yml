@@ -44,7 +44,7 @@ win:
 nsis:
   include: build/installer.nsh
   installerIcon: build/icon.ico
-  uninstallerIcon: build/icon.ico
+  uninstallerIcon: build/uninstaller.ico
   installerHeaderIcon: build/icon.ico
   oneClick: false
   allowToChangeInstallationDirectory: true
