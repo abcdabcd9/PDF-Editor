@@ -12,9 +12,13 @@ for (const name of readdirSync(distDir)) {
   if (!name.startsWith('PDF编辑器-安装包-')) continue
   if (!name.endsWith('.exe') && !name.endsWith('.blockmap')) continue
   if (name.startsWith(keepPrefix)) continue
-  unlinkSync(join(distDir, name))
-  console.log(`[clean-old-dist] removed old artifact: ${name}`)
-  removed++
+  try {
+    unlinkSync(join(distDir, name))
+    console.log(`[clean-old-dist] removed old artifact: ${name}`)
+    removed++
+  } catch (err) {
+    console.warn(`[clean-old-dist] skipped locked file: ${name} (${err.code || err.message})`)
+  }
 }
 
 if (removed === 0) {
