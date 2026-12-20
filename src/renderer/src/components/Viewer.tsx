@@ -19,11 +19,14 @@ interface Props {
   selectedSpanIds?: Set<string>
   selectedSpanByPage?: Record<number, Set<string>>
   highlightFontName?: string | null
-  viewMode?: 'continuous' | 'single' | 'dual'
+  inkColor?: string
+  inkWidth?: number
+  viewMode?: 'continuous' | 'dual'
   currentPage?: number
   onSelectSpans?(pageIndex: number, ids: string[], add: boolean): void
   onPlaceText?(pageIndex: number, x: number, y: number): void
   onPlaceNote?(pageIndex: number, x: number, y: number): void
+  onPlaceWatermark?(offsetX: number, offsetY: number): void
   onHighlight?(pageIndex: number, bbox: [number, number, number, number]): void
   onInk?(pageIndex: number, points: [number, number][]): void
   onShiftAt?(pageIndex: number, y: number): void
@@ -46,11 +49,13 @@ export default function Viewer({
   selectedSpanIds,
   selectedSpanByPage,
   highlightFontName,
+  inkColor,
+  inkWidth,
   viewMode = 'continuous',
-  currentPage = 0,
   onSelectSpans,
   onPlaceText,
   onPlaceNote,
+  onPlaceWatermark,
   onHighlight,
   onInk,
   onShiftAt,
@@ -163,10 +168,7 @@ export default function Viewer({
     onPageChange(best)
   }
 
-  const visibleIndices =
-    viewMode === 'single'
-      ? [Math.max(0, Math.min(pageCount - 1, currentPage))]
-      : Array.from({ length: pageCount }, (_, i) => i)
+  const visibleIndices = Array.from({ length: pageCount }, (_, i) => i)
 
   return (
     <div
@@ -174,8 +176,7 @@ export default function Viewer({
         'viewer' +
         (canPanWithLeft ? ' can-pan' : '') +
         (panning ? ' panning' : '') +
-        (viewMode === 'dual' ? ' mode-dual' : '') +
-        (viewMode === 'single' ? ' mode-single' : '')
+        (viewMode === 'dual' ? ' mode-dual' : '')
       }
       ref={scroller}
       onScroll={onScroll}
@@ -214,6 +215,8 @@ export default function Viewer({
                 scale={scale}
                 tool={editTool}
                 highlightFontName={highlightFontName}
+                inkColor={inkColor}
+                inkWidth={inkWidth}
                 selectedIds={
                   selectedSpanByPage?.[i] ??
                   (selectedSpanPage === i && selectedSpanIds ? selectedSpanIds : new Set())
@@ -221,6 +224,7 @@ export default function Viewer({
                 onSelect={(ids, add) => onSelectSpans(i, ids, add)}
                 onPlaceText={(x, y) => onPlaceText?.(i, x, y)}
                 onPlaceNote={(x, y) => onPlaceNote?.(i, x, y)}
+                onPlaceWatermark={(offX, offY) => onPlaceWatermark?.(offX, offY)}
                 onHighlight={(bbox) => onHighlight?.(i, bbox)}
                 onInk={(pts) => onInk?.(i, pts)}
                 onShiftAt={(y) => onShiftAt?.(i, y)}

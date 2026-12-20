@@ -7,7 +7,7 @@ export type EditDialogState =
   | null
   | { kind: 'text'; pageIndex: number; x: number; y: number }
   | { kind: 'note'; pageIndex: number; x: number; y: number }
-  | { kind: 'watermark' }
+  | { kind: 'watermark'; offsetX?: number; offsetY?: number }
   | { kind: 'headerFooter' }
   | { kind: 'image'; pageIndex: number }
   | { kind: 'shift'; pageIndex: number; splitY: number }
@@ -57,7 +57,14 @@ export default function EditDialogs({
           />
         )}
         {state.kind === 'watermark' && (
-          <WatermarkForm fonts={fonts} pageCount={pageCount} onCancel={onCancel} onSubmit={onSubmit} />
+          <WatermarkForm
+            fonts={fonts}
+            pageCount={pageCount}
+            initialOffsetX={state.offsetX}
+            initialOffsetY={state.offsetY}
+            onCancel={onCancel}
+            onSubmit={onSubmit}
+          />
         )}
         {state.kind === 'headerFooter' && (
           <HeaderFooterForm
@@ -253,11 +260,15 @@ function NoteForm({
 function WatermarkForm({
   fonts,
   pageCount,
+  initialOffsetX = 0,
+  initialOffsetY = 0,
   onCancel,
   onSubmit
 }: {
   fonts: SystemFont[]
   pageCount: number
+  initialOffsetX?: number
+  initialOffsetY?: number
   onCancel(): void
   onSubmit(p: ElementPayload): void
 }) {
@@ -266,8 +277,8 @@ function WatermarkForm({
   const [opacity, setOpacity] = useState(0.25)
   const [rotation, setRotation] = useState(45)
   const [color, setColor] = useState('#888888')
-  const [offsetX, setOffsetX] = useState(0)
-  const [offsetY, setOffsetY] = useState(0)
+  const [offsetX, setOffsetX] = useState(initialOffsetX)
+  const [offsetY, setOffsetY] = useState(initialOffsetY)
   const [fontPath, setFontPath] = useState('')
   return (
     <form

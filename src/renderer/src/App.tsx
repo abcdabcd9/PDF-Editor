@@ -22,7 +22,6 @@ import {
 import { currentBytes, initialState, isDirty, makeTab, reducer, type DocTab } from './store'
 import { renderPageToBlob, toPngBytes, usePdfDoc } from './pdf'
 import Thumbnails from './components/Thumbnails'
-import OutlinePanel from './components/OutlinePanel'
 import Viewer from './components/Viewer'
 import Dialogs, { type DialogResult, type DialogState } from './components/Dialogs'
 import InspectorPanel, { type LastEditInfo } from './components/InspectorPanel'
@@ -32,6 +31,7 @@ import HomeHub, { type HubToolId } from './components/HomeHub'
 import { DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, type AppSettings } from './components/SettingsModal'
 import StandaloneToolModal from './components/StandaloneToolModal'
 import FlowEditorModal from './components/FlowEditorModal'
+import CertModal from './components/CertModal'
 import type { EditTool } from './components/TextOverlay'
 import {
   CompressIcon,
@@ -167,9 +167,11 @@ export default function App() {
   const [view, setView] = useState<'home' | 'editor'>('home')
   const [activeHubTool, setActiveHubTool] = useState<HubToolId | null>(null)
   const [flowOpen, setFlowOpen] = useState(false)
+  const [certOpen, setCertOpen] = useState(false)
   const [highlightFontName, setHighlightFontName] = useState<string | null>(null)
-  const [sidebarTab, setSidebarTab] = useState<'thumbs' | 'outline'>('thumbs')
-  const [viewMode, setViewMode] = useState<'continuous' | 'single' | 'dual'>('continuous')
+  const [viewMode, setViewMode] = useState<'continuous' | 'dual'>('continuous')
+  const [inkColor, setInkColor] = useState('#e6331a')
+  const [inkWidth, setInkWidth] = useState(2.5)
   const [mode, setMode] = useState<WorkMode>('编辑')
   const [sidecar, setSidecar] = useState<SidecarStatus | null>(null)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
@@ -282,6 +284,19 @@ export default function App() {
     const timer = window.setTimeout(() => setNotice(null), ms)
     return () => window.clearTimeout(timer)
   }, [notice])
+  useEffect(() => {
+    const onPrintKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        if (!bytes) return
+        e.preventDefault()
+        void window.api.printPdf(bytes, tab?.name || 'document.pdf').then((r) => {
+          if (!r.ok) fail(`打印失败：${r.error}`)
+        })
+      }
+    }
+    window.addEventListener('keydown', onPrintKey)
+    return () => window.removeEventListener('keydown', onPrintKey)
+  }, [bytes, tab?.name])
   useEffect(() => {
     if (docError) fail(`预览失败：${docError}`)
   }, [docError])
@@ -1275,6 +1290,19 @@ export default function App() {
             <button
               className="icon-btn"
               onClick={() => {
+                if (!bytes) return
+                void window.api.printPdf(bytes, tab?.name || 'document.pdf').then((r) => {
+                  if (!r.ok) fail(`打印失败：${r.error}`)
+                })
+              }}
+              disabled={!hasDoc}
+              title="打印当前 PDF（Ctrl+P）"
+            >
+              <span>打印</span>
+            </button>
+            <button
+              className="icon-btn"
+              onClick={() => {
                 setSearchOpen((v) => !v)
                 setTimeout(() => searchInputRef.current?.focus(), 0)
               }}
@@ -1327,7 +1355,8 @@ export default function App() {
                     ['text', '新增文本', <TextIcon key="t" />],
                     ['highlight', '高亮', <HighlightIcon key="hl" />],
                     ['note', '便签', <NoteIcon key="n" />],
-                    ['ink', '画笔', <PenIcon key="p" />]
+                    ['ink', '画笔', <PenIcon key="p" />],
+                    ['watermark', '水印', <WatermarkIcon key="wm" />]
                   ] as [EditTool, string, React.ReactNode][]
                 ).map(([id, label, icon]) => (
                   <button
@@ -1340,6 +1369,39 @@ export default function App() {
                     <span>{label}</span>
                   </button>
                 ))}
+                {editTool === 'ink' && (
+                  <div className="ink-opts" title="画笔颜色与粗细">
+                    {['#e6331a', '#0071e3', '#111827', '#16a34a', '#f59e0b'].map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        className={'ink-dot' + (inkColor === c ? ' active' : '')}
+                        style={{ background: c }}
+                        onClick={() => setInkColor(c)}
+                        title={`画笔颜色 ${c}`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={inkColor}
+                      onChange={(e) => setInkColor(e.target.value)}
+                      style={{ width: 22, height: 22, padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}
+                      title="自定义画笔颜色"
+                    />
+                    <select
+                      value={inkWidth}
+                      onChange={(e) => setInkWidth(Number(e.target.value))}
+                      style={{ fontSize: 11.5, padding: '2px 4px', borderRadius: 6 }}
+                      title="笔迹粗细"
+                    >
+                      <option value={1.5}>细 1.5px</option>
+                      <option value={2.5}>中 2.5px</option>
+                      <option value={4}>粗 4px</option>
+                      <option value={6}>加粗 6px</option>
+                      <option value={9}>马克笔 9px</option>
+                    </select>
+                  </div>
+                )}
                 <span className="sub-divider" />
                 <button
                   className="icon-btn"
@@ -1358,14 +1420,6 @@ export default function App() {
                 >
                   <ImageIcon />
                   <span>插入图片</span>
-                </button>
-                <button
-                  className="icon-btn"
-                  onClick={() => setEditDialog({ kind: 'watermark' })}
-                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
-                >
-                  <WatermarkIcon />
-                  <span>水印</span>
                 </button>
                 <button
                   className="icon-btn"
@@ -1554,6 +1608,16 @@ export default function App() {
                   <InfoIcon />
                   <span>元数据与隐藏信息…</span>
                 </button>
+                <span className="sub-divider" />
+                <button
+                  className="icon-btn"
+                  onClick={() => setCertOpen(true)}
+                  disabled={disabled || !hasDoc}
+                  title="读取 Windows 本机电子证书（支持西班牙 FNMT / ACCV / DNIe）"
+                >
+                  <LockIcon />
+                  <span>电子证书签名…</span>
+                </button>
               </>
             )}
             {MODE_HINTS[mode] && <span className="muted" style={{ fontSize: 12 }}>{MODE_HINTS[mode]}</span>}
@@ -1569,37 +1633,17 @@ export default function App() {
               aria-hidden={!showSidebar}
             >
               <div className="sidebar-inner" style={{ width: sidebarWidth }}>
-                <div className="sidebar-switch">
-                  <button
-                    type="button"
-                    className={sidebarTab === 'thumbs' ? 'active' : ''}
-                    onClick={() => setSidebarTab('thumbs')}
-                  >
-                    缩略图
-                  </button>
-                  <button
-                    type="button"
-                    className={sidebarTab === 'outline' ? 'active' : ''}
-                    onClick={() => setSidebarTab('outline')}
-                  >
-                    目录
-                  </button>
-                </div>
-                {sidebarTab === 'thumbs' ? (
-                  <Thumbnails
-                    doc={doc}
-                    pageCount={pageCount}
-                    selected={selected}
-                    currentPage={page}
-                    onSelect={(sel) => dispatch({ type: 'select', id: tab.id, selected: sel })}
-                    onJump={jumpTo}
-                    onReorder={(order, newSel) =>
-                      void runOp('重排页面', { type: 'reorder', order }, { selectAfter: newSel })
-                    }
-                  />
-                ) : (
-                  <OutlinePanel doc={doc} onJump={jumpTo} />
-                )}
+                <Thumbnails
+                  doc={doc}
+                  pageCount={pageCount}
+                  selected={selected}
+                  currentPage={page}
+                  onSelect={(sel) => dispatch({ type: 'select', id: tab.id, selected: sel })}
+                  onJump={jumpTo}
+                  onReorder={(order, newSel) =>
+                    void runOp('重排页面', { type: 'reorder', order }, { selectAfter: newSel })
+                  }
+                />
               </div>
             </aside>
             {showSidebar && (
@@ -1629,11 +1673,17 @@ export default function App() {
               selectedSpanIds={selectedSpanIdSet}
               selectedSpanByPage={selectedSpanByPage}
               highlightFontName={highlightFontName}
+              inkColor={inkColor}
+              inkWidth={inkWidth}
               viewMode={viewMode}
               currentPage={page}
               onSelectSpans={onSelectSpans}
               onPlaceText={(p, x, y) => setEditDialog({ kind: 'text', pageIndex: p, x, y })}
               onPlaceNote={(p, x, y) => setEditDialog({ kind: 'note', pageIndex: p, x, y })}
+              onPlaceWatermark={(offX, offY) => {
+                setEditDialog({ kind: 'watermark', offsetX: offX, offsetY: offY })
+                setEditTool('select')
+              }}
               onHighlight={(p, bbox) => {
                 if (mode === 'OCR与脱敏' && redactMode) {
                   void handleRedactBox(p, bbox)
@@ -1652,8 +1702,8 @@ export default function App() {
                   type: 'ink',
                   pageIndex: p,
                   points,
-                  color: '#e6331a',
-                  width: 2
+                  color: inkColor,
+                  width: inkWidth
                 })
               }
               onShiftAt={(p, y) => setEditDialog({ kind: 'shift', pageIndex: p, splitY: y })}
@@ -1807,7 +1857,6 @@ export default function App() {
                 {(
                   [
                     ['continuous', '连续'],
-                    ['single', '单页'],
                     ['dual', '双页']
                   ] as const
                 ).map(([m, label]) => (
@@ -1936,6 +1985,28 @@ export default function App() {
             invalidateTabCache(tab.id)
             dispatch({ type: 'push', id: tab.id, bytes: outBytes })
             info(`已应用流式重排（共 ${pages} 页，可按 Ctrl+Z 撤销）`)
+          }}
+        />
+      )}
+      {certOpen && (
+        <CertModal
+          onClose={() => setCertOpen(false)}
+          onStampCert={(c) => {
+            const cn = (c.subject.match(/CN=([^,]+)/i)?.[1] || c.subject).trim()
+            const iss = (c.issuer.match(/CN=([^,]+)/i)?.[1] || c.issuer).trim()
+            const stampText = `已数字签章：${cn}\n颁发者：${iss} · 有效期至 ${c.notAfter}`
+            void applyElement({
+              type: 'text',
+              pageIndex: page,
+              x: 42,
+              y: 740,
+              width: 360,
+              height: 46,
+              text: stampText,
+              size: 9,
+              color: '#0f4c81'
+            })
+            info(`已插入证书签章：${cn}`)
           }}
         />
       )}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ParseTextResult, TextSpan } from '@shared/ipc'
 
-export type EditTool = 'select' | 'pan' | 'text' | 'highlight' | 'note' | 'ink' | 'shift'
+export type EditTool = 'select' | 'pan' | 'text' | 'highlight' | 'note' | 'ink' | 'shift' | 'watermark'
 
 interface Props {
   parsed?: ParseTextResult
@@ -9,9 +9,12 @@ interface Props {
   tool: EditTool
   selectedIds: Set<string>
   highlightFontName?: string | null
+  inkColor?: string
+  inkWidth?: number
   onSelect(ids: string[], add: boolean): void
   onPlaceText?(x: number, y: number): void
   onPlaceNote?(x: number, y: number): void
+  onPlaceWatermark?(offsetX: number, offsetY: number): void
   onHighlight?(bbox: [number, number, number, number]): void
   onInk?(points: [number, number][]): void
   onShiftAt?(y: number): void
@@ -35,9 +38,12 @@ export default function TextOverlay({
   tool,
   selectedIds,
   highlightFontName,
+  inkColor = '#e6331a',
+  inkWidth = 2.5,
   onSelect,
   onPlaceText,
   onPlaceNote,
+  onPlaceWatermark,
   onHighlight,
   onInk,
   onShiftAt,
@@ -51,6 +57,7 @@ export default function TextOverlay({
   const [draggingActive, setDraggingActive] = useState(false)
   const [inkPreview, setInkPreview] = useState<[number, number][]>([])
   const [hoverY, setHoverY] = useState<number | null>(null)
+  const [hoverPt, setHoverPt] = useState<{ x: number; y: number; cx: number; cy: number; snappedX: boolean; snappedY: boolean } | null>(null)
   const [spanDrag, setSpanDrag] = useState<{
     spans: TextSpan[]
     originBox: Box
@@ -417,6 +424,20 @@ export default function TextOverlay({
       onPlaceNote?.(pt.x / scale, pt.y / scale)
       return
     }
+    if (tool === 'watermark') {
+      e.preventDefault()
+      const el = ref.current
+      const w = el ? el.clientWidth : 595 * scale
+      const h = el ? el.clientHeight : 842 * scale
+      const cx = w / 2
+      const cy = h / 2
+      const sx = Math.abs(pt.x - cx) < 18 ? cx : pt.x
+      const sy = Math.abs(pt.y - cy) < 18 ? cy : pt.y
+      const offX = Math.round((sx - cx) / scale)
+      const offY = Math.round((sy - cy) / scale)
+      onPlaceWatermark?.(offX, offY)
+      return
+    }
     if (tool === 'shift') {
       e.preventDefault()
       onShiftAt?.(pt.y / scale)
@@ -449,11 +470,25 @@ export default function TextOverlay({
   }
 
   const onMouseMove = (e: React.MouseEvent): void => {
+    const pt = getLocalPoint(e.clientX, e.clientY)
     if (tool === 'shift') {
-      setHoverY(getLocalPoint(e.clientX, e.clientY).y)
+      setHoverY(pt.y)
     } else if (tool === 'text') {
-      const pt = getLocalPoint(e.clientX, e.clientY)
       setTextSnap(computeTextSnap(pt.x, pt.y))
+    } else if (tool === 'note' || tool === 'watermark') {
+      const el = ref.current
+      const cx = el ? el.clientWidth / 2 : 297.5 * scale
+      const cy = el ? el.clientHeight / 2 : 421 * scale
+      const snappedX = Math.abs(pt.x - cx) < 18
+      const snappedY = Math.abs(pt.y - cy) < 18
+      setHoverPt({
+        x: snappedX ? cx : pt.x,
+        y: snappedY ? cy : pt.y,
+        cx,
+        cy,
+        snappedX,
+        snappedY
+      })
     }
   }
 
@@ -473,6 +508,7 @@ export default function TextOverlay({
       onMouseLeave={() => {
         setHoverY(null)
         setTextSnap(null)
+        setHoverPt(null)
       }}
     >
       {spanDrag && (
@@ -608,6 +644,50 @@ export default function TextOverlay({
           }}
         />
       )}
+      {tool === 'note' && hoverPt && (
+        <div
+          className="text-ghost-box is-snapped"
+          style={{
+            left: hoverPt.x - 10,
+            top: hoverPt.y - 10,
+            width: 132,
+            height: 26,
+            borderColor: '#f59e0b',
+            background: 'rgba(245, 158, 11, 0.16)',
+            color: '#b45309'
+          }}
+        >
+          <span>点击此处放置便签</span>
+        </div>
+      )}
+      {tool === 'watermark' && hoverPt && (
+        <>
+          {hoverPt.snappedX && <div className="text-snap-vguide" style={{ left: hoverPt.cx }} />}
+          {hoverPt.snappedY && <div className="text-snap-guide" style={{ top: hoverPt.cy }} />}
+          <div
+            className="text-ghost-box is-snapped"
+            style={{
+              left: hoverPt.x - 90,
+              top: hoverPt.y - 26,
+              width: 180,
+              height: 52,
+              justifyContent: 'center',
+              transform: 'rotate(-22deg)',
+              borderColor: '#0071e3',
+              background: 'rgba(0, 113, 227, 0.10)',
+              color: '#0071e3',
+              fontSize: 13,
+              fontWeight: 700
+            }}
+          >
+            <span>
+              {hoverPt.snappedX && hoverPt.snappedY
+                ? '水印 · 正中对齐（点击生成）'
+                : '水印预览（点击生成）'}
+            </span>
+          </div>
+        </>
+      )}
       {tool === 'shift' && hoverY !== null && (
         <div className="shift-guide" style={{ top: hoverY }}>
           <span>点击此处分割并整体上下平移</span>
@@ -618,8 +698,8 @@ export default function TextOverlay({
           <polyline
             points={inkPreview.map(([x, y]) => `${x},${y}`).join(' ')}
             fill="none"
-            stroke="#e6331a"
-            strokeWidth={2}
+            stroke={inkColor}
+            strokeWidth={inkWidth}
             strokeLinecap="round"
             strokeLinejoin="round"
           />

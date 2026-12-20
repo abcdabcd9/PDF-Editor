@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
+import { execFile } from 'child_process'
 import { existsSync, promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
@@ -279,6 +280,80 @@ function registerIpc(): void {
     const copy = pendingOpenPaths.splice(0, pendingOpenPaths.length)
     return copy
   })
+  ipcMain.handle(
+    IpcChannels.filePrint,
+    async (_e, bytes: Uint8Array, suggestedName = 'document.pdf'): Promise<Result<boolean>> => {
+      try {
+        const tmpFile = join(tmpdir(), `ues-print-${randomUUID()}-${basename(suggestedName).replace(/[^\w.\-]/g, '_')}`)
+        await fs.writeFile(tmpFile, Buffer.from(bytes))
+        const win = new BrowserWindow({
+          width: 960,
+          height: 760,
+          title: `打印预览 - ${suggestedName}`,
+          autoHideMenuBar: true,
+          webPreferences: { plugins: true }
+        })
+        await win.loadURL(`file://${tmpFile.replace(/\\/g, '/')}`)
+        win.on('closed', () => {
+          void fs.unlink(tmpFile).catch(() => {})
+        })
+        setTimeout(() => {
+          if (!win.isDestroyed()) {
+            win.webContents.print({ silent: false, printBackground: true }, () => {})
+          }
+        }, 400)
+        return { ok: true, data: true }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.certList,
+    async (): Promise<
+      Result<
+        {
+          subject: string
+          issuer: string
+          notAfter: string
+          thumbprint: string
+          hasPrivateKey: boolean
+          isSpanishCa: boolean
+        }[]
+      >
+    > => {
+      try {
+        const ps =
+          "Get-ChildItem -Path Cert:\\CurrentUser\\My | Select-Object Subject, Issuer, @{N='NotAfter';E={$_.NotAfter.ToString('yyyy-MM-dd')}}, HasPrivateKey, Thumbprint | ConvertTo-Json -Compress"
+        const raw = await new Promise<string>((resolve, reject) => {
+          execFile('powershell', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 8000 }, (err, stdout) => {
+            if (err) reject(err)
+            else resolve(stdout.trim())
+          })
+        })
+        if (!raw) return { ok: true, data: [] }
+        const parsed = JSON.parse(raw)
+        const arr = Array.isArray(parsed) ? parsed : [parsed]
+        const list = arr.map((c: { Subject?: string; Issuer?: string; NotAfter?: string; Thumbprint?: string; HasPrivateKey?: boolean }) => {
+          const subject = String(c.Subject || '')
+          const issuer = String(c.Issuer || '')
+          const hay = `${subject} ${issuer}`.toUpperCase()
+          const isSpanishCa = /FNMT|ACCV|DNIE|CERES|CAMERFIRMA|FIRMAPROFESIONAL|UANATACA/.test(hay)
+          return {
+            subject,
+            issuer,
+            notAfter: String(c.NotAfter || ''),
+            thumbprint: String(c.Thumbprint || ''),
+            hasPrivateKey: Boolean(c.HasPrivateKey),
+            isSpanishCa
+          }
+        })
+        return { ok: true, data: list }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
   ipcMain.handle(
     IpcChannels.convertToPdf,
     async (_e, extensions?: string[]): Promise<Result<OpenedFile | null>> => {

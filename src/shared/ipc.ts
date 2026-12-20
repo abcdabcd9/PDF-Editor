@@ -50,6 +50,8 @@ export const IpcChannels = {
   fileRead: 'file:read',
   fileSave: 'file:save',
   fileSaveAs: 'file:saveAs',
+  filePrint: 'file:print',
+  certList: 'cert:list',
   fileOverwrite: 'file:overwrite',
   recentList: 'recent:list',
   recentClear: 'recent:clear',
@@ -513,6 +515,10 @@ export interface PdfWorkstationApi {
   saveFile(path: string, bytes: Uint8Array): Promise<Result<boolean>>
   /** 另存为（副本导出）。用户取消返回 data=null */
   saveAs(bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string } | null>>
+  /** 调用系统打印预览/对话框打印当前 PDF */
+  printPdf(bytes: Uint8Array, suggestedName?: string): Promise<Result<boolean>>
+  /** 枚举 Windows 个人证书存储区中的电子证书（含西班牙 FNMT/ACCV/DNIe） */
+  listCertificates(): Promise<Result<{ subject: string; issuer: string; notAfter: string; thumbprint: string; hasPrivateKey: boolean; isSpanishCa: boolean }[]>>
   /** 覆盖原文件：主进程弹出二次确认；用户拒绝返回 data=false */
   overwrite(path: string, bytes: Uint8Array): Promise<Result<boolean>>
   recentList(): Promise<string[]>
