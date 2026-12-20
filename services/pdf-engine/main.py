@@ -500,11 +500,8 @@ async def edit_text_endpoint(
     doc = _open_pdf_checked(data)
     try:
         meta = edit_text_in_place(doc, req_data)
-        try:
-            doc.subset_fonts()
-        except Exception:
-            pass
-        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        # 交互式原位编辑跳过全量 subset_fonts() 与 garbage=3，避免每次改字卡顿 3~4 秒
+        out_bytes = doc.tobytes(deflate=True)
         return Response(
             content=out_bytes,
             media_type="application/pdf",
@@ -539,17 +536,8 @@ async def add_element_endpoint(
     doc = _open_pdf_checked(data)
     try:
         add_element(doc, req_data, img_bytes)
-        el_type = req_data.get("type")
-        # 仅在可能嵌入新系统字体的操作时执行子集化，避免每次微调/高亮/移位都全量扫描字体导致卡顿
-        if el_type in ("text", "watermark", "headerFooter") or (
-            el_type == "shiftContent" and req_data.get("insertText")
-        ):
-            try:
-                doc.subset_fonts()
-            except Exception:
-                pass
-        # 安全保存：不对含嵌套 show_pdf_page 的页面强制 clean_contents()，避免图形状态/坐标变换错乱
-        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        # 交互式插入/移位/水印跳过全量 subset_fonts() 与 garbage=3，显著提升响应速度
+        out_bytes = doc.tobytes(deflate=True)
         return Response(
             content=out_bytes,
             media_type="application/pdf",

@@ -699,8 +699,15 @@ def add_element(
             page = doc[idx]
             cx = page.rect.width / 2 + offset_x
             cy = page.rect.height / 2 + offset_y
-            tw = size * max(1, len(text)) * 0.65
-            pt = pymupdf.Point(cx - tw / 2, cy)
+            # 精确测量水印文本真实宽度与视觉垂直居中基线，避免点击位置与生成位置偏移
+            try:
+                if fk.get("fontfile"):
+                    real_w = pymupdf.Font(fontfile=fk["fontfile"]).text_length(text, fontsize=size)
+                else:
+                    real_w = pymupdf.get_text_length(text, fontname=fk.get("fontname", "helv"), fontsize=size)
+            except Exception:
+                real_w = size * max(1, len(text)) * (0.95 if any(ord(ch) > 127 for ch in text) else 0.55)
+            pt = pymupdf.Point(cx - real_w / 2, cy + size * 0.33)
             page.insert_text(
                 pt,
                 text,

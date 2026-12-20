@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
   WORK_MODES,
   type DocumentFont,
@@ -32,17 +32,20 @@ import { DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, type AppSettings } from './compone
 import StandaloneToolModal from './components/StandaloneToolModal'
 import FlowEditorModal from './components/FlowEditorModal'
 import CertModal from './components/CertModal'
-import FileBackstage from './components/FileBackstage'
+import PrintModal from './components/PrintModal'
 import type { EditTool } from './components/TextOverlay'
 import {
   CompressIcon,
+  CopyIcon,
   CursorIcon,
   ExtractIcon,
   FileCodeIcon,
   FileDocIcon,
   FileInputIcon,
+  FileOverwriteIcon,
   FilePlusIcon,
   FileTextIcon,
+  FolderOpenIcon,
   GlobeIcon,
   HandIcon,
   HeaderFooterIcon,
@@ -166,7 +169,7 @@ export default function App() {
   const [activeHubTool, setActiveHubTool] = useState<HubToolId | null>(null)
   const [flowOpen, setFlowOpen] = useState(false)
   const [certOpen, setCertOpen] = useState(false)
-  const [fileMenuOpen, setFileMenuOpen] = useState(false)
+  const [printOpen, setPrintOpen] = useState(false)
   const [highlightFontName, setHighlightFontName] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'continuous' | 'dual'>('continuous')
   const [inkColor, setInkColor] = useState('#e6331a')
@@ -288,14 +291,12 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         if (!bytes) return
         e.preventDefault()
-        void window.api.printPdf(bytes, tab?.name || 'document.pdf').then((r) => {
-          if (!r.ok) fail(`打印失败：${r.error}`)
-        })
+        setPrintOpen(true)
       }
     }
     window.addEventListener('keydown', onPrintKey)
     return () => window.removeEventListener('keydown', onPrintKey)
-  }, [bytes, tab?.name])
+  }, [bytes])
   useEffect(() => {
     if (docError) fail(`预览失败：${docError}`)
   }, [docError])
@@ -1205,20 +1206,13 @@ export default function App() {
         <div className="toolbar-row toolbar-main">
           <div className="group qat">
             <button
-              type="button"
-              className="file-backstage-btn"
-              onClick={() => setFileMenuOpen(true)}
-              title="文件菜单（打开 / 保存 / 另存为 / 覆盖 / 打印 / 保护 / 证书）"
-            >
-              文件
-            </button>
-            <button
-              className="icon-only qat-save"
+              className="primary icon-btn qat-save"
               onClick={saveDirect}
               disabled={disabled || !hasDoc}
-              title="保存（Ctrl+S）"
+              title="保存（Ctrl+S）；未保存过的新文档会弹出另存框"
             >
               <SaveIcon />
+              <span>保存</span>
               {tab && isDirty(tab) && <span className="unsaved-dot" aria-hidden="true" />}
             </button>
             <button
@@ -1236,6 +1230,39 @@ export default function App() {
               title="重做（Ctrl+Y）"
             >
               <RedoIcon />
+            </button>
+          </div>
+          <div className="group">
+            <button className="icon-btn" onClick={openDialog} disabled={disabled}>
+              <FolderOpenIcon />
+              <span>打开</span>
+            </button>
+            <select
+              className="recent-select"
+              value=""
+              disabled={disabled || recent.length === 0}
+              onChange={(e) => e.target.value && void openPath(e.target.value)}
+              title="最近文件"
+            >
+              <option value="">最近文件…</option>
+              {recent.map((p) => (
+                <option key={p} value={p}>
+                  {p.split(/[\\/]/).pop()} — {p}
+                </option>
+              ))}
+            </select>
+            <button className="icon-btn" onClick={saveCopy} disabled={disabled || !hasDoc} title="另存为副本（Ctrl+Shift+S）">
+              <CopyIcon />
+              <span>另存为副本</span>
+            </button>
+            <button
+              className="icon-btn"
+              onClick={overwriteOriginal}
+              disabled={disabled || !hasDoc || !tab?.path}
+              title="覆盖原文件（需二次确认）"
+            >
+              <FileOverwriteIcon />
+              <span>覆盖原文件…</span>
             </button>
           </div>
 
@@ -1577,6 +1604,14 @@ export default function App() {
                 >
                   <LockIcon />
                   <span>电子证书签名…</span>
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setPrintOpen(true)}
+                  disabled={disabled || !hasDoc}
+                  title="打印当前 PDF（支持单面/双面打印，快捷键 Ctrl+P）"
+                >
+                  <span>打印…</span>
                 </button>
               </>
             )}
@@ -1935,33 +1970,6 @@ export default function App() {
           else void doExportImages(r)
         }}
       />
-      {fileMenuOpen && (
-        <FileBackstage
-          fileName={tab?.name || '未打开文档'}
-          filePath={tab?.path}
-          pageCount={pageCount}
-          fileSizeBytes={bytes?.byteLength || 0}
-          dirty={Boolean(tab && isDirty(tab))}
-          recent={recent}
-          onClose={() => setFileMenuOpen(false)}
-          onOpenDialog={() => void openDialog()}
-          onOpenRecent={(p) => void openPath(p)}
-          onSave={saveDirect}
-          onSaveCopy={saveCopy}
-          onOverwrite={overwriteOriginal}
-          onPrint={() => {
-            if (!bytes) return
-            void window.api.printPdf(bytes, tab?.name || 'document.pdf').then((r) => {
-              if (!r.ok) fail(`打印失败：${r.error}`)
-            })
-          }}
-          onCompress={() => setP3Dialog({ kind: 'compress' })}
-          onSecurity={() => setP3Dialog({ kind: 'security' })}
-          onMetadata={() => void openMetadataDialog()}
-          onCertSign={() => setCertOpen(true)}
-          onGoHome={() => setView('home')}
-        />
-      )}
       {flowOpen && bytes && tab && (
         <FlowEditorModal
           sourceBytes={bytes}
@@ -1972,6 +1980,22 @@ export default function App() {
             invalidateTabCache(tab.id)
             dispatch({ type: 'push', id: tab.id, bytes: outBytes })
             info(`已应用流式重排（共 ${pages} 页，可按 Ctrl+Z 撤销）`)
+          }}
+        />
+      )}
+      {printOpen && bytes && (
+        <PrintModal
+          fileName={tab?.name || 'document.pdf'}
+          pageCount={pageCount}
+          onClose={() => setPrintOpen(false)}
+          onPrint={async (opts) => {
+            const r = await window.api.printPdf(bytes, tab?.name || 'document.pdf', opts)
+            if (!r.ok) throw new Error(r.error)
+            info(
+              opts.duplexMode === 'simplex'
+                ? '已发送至打印机（单面）'
+                : `已发送至打印机（双面 · ${opts.duplexMode === 'longEdge' ? '长边翻转' : '短边翻转'}）`
+            )
           }}
         />
       )}

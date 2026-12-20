@@ -281,12 +281,44 @@ function registerIpc(): void {
     return copy
   })
   ipcMain.handle(
+    IpcChannels.printerList,
+    async (): Promise<Result<{ name: string; displayName: string; isDefault: boolean }[]>> => {
+      try {
+        const win = BrowserWindow.getAllWindows()[0]
+        if (!win) return { ok: true, data: [] }
+        const printers = await win.webContents.getPrintersAsync()
+        return {
+          ok: true,
+          data: printers.map((p) => ({
+            name: p.name,
+            displayName: p.displayName || p.name,
+            isDefault: Boolean((p as { isDefault?: boolean }).isDefault)
+          }))
+        }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
     IpcChannels.filePrint,
-    async (_e, bytes: Uint8Array, suggestedName = 'document.pdf'): Promise<Result<boolean>> => {
+    async (
+      _e,
+      bytes: Uint8Array,
+      suggestedName = 'document.pdf',
+      opts?: {
+        deviceName?: string
+        copies?: number
+        color?: boolean
+        duplexMode?: 'simplex' | 'longEdge' | 'shortEdge'
+        landscape?: boolean
+      }
+    ): Promise<Result<boolean>> => {
       try {
         const tmpFile = join(tmpdir(), `ues-print-${randomUUID()}-${basename(suggestedName).replace(/[^\w.\-]/g, '_')}`)
         await fs.writeFile(tmpFile, Buffer.from(bytes))
         const win = new BrowserWindow({
+          show: !opts?.deviceName,
           width: 960,
           height: 760,
           title: `打印预览 - ${suggestedName}`,
@@ -299,9 +331,22 @@ function registerIpc(): void {
         })
         setTimeout(() => {
           if (!win.isDestroyed()) {
-            win.webContents.print({ silent: false, printBackground: true }, () => {})
+            win.webContents.print(
+              {
+                silent: Boolean(opts?.deviceName),
+                deviceName: opts?.deviceName || undefined,
+                copies: Math.max(1, Number(opts?.copies || 1)),
+                color: opts?.color ?? true,
+                duplexMode: opts?.duplexMode || 'simplex',
+                landscape: Boolean(opts?.landscape),
+                printBackground: true
+              },
+              () => {
+                if (opts?.deviceName && !win.isDestroyed()) win.close()
+              }
+            )
           }
-        }, 400)
+        }, 500)
         return { ok: true, data: true }
       } catch (e) {
         return { ok: false, error: (e as Error).message || String(e) }
