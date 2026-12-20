@@ -27,7 +27,11 @@ import {
 } from '@shared/ipc'
 import { registerPdfIpc } from './ipc'
 import { sidecar } from './sidecar'
-import { convertWithLibreOffice, getLibreOfficeStatus } from './libreoffice'
+import {
+  convertWithLibreOffice,
+  getLibreOfficeStatus,
+  installLibreOfficeViaWinget
+} from './libreoffice'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -223,6 +227,7 @@ function registerIpc(): void {
     }
   )
   ipcMain.handle(IpcChannels.convertStatus, () => getLibreOfficeStatus())
+  ipcMain.handle(IpcChannels.convertInstallLibreOffice, () => installLibreOfficeViaWinget())
   ipcMain.handle(
     IpcChannels.convertToPdf,
     async (_e, extensions?: string[]): Promise<Result<OpenedFile | null>> => {

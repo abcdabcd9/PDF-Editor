@@ -65,6 +65,65 @@ export async function getLibreOfficeStatus(): Promise<LibreOfficeStatus> {
   return { available: true, path, version }
 }
 
+/** 通过 Windows 官方 winget 一键安装开源版 LibreOffice，并在完成后重新检测状态。 */
+export async function installLibreOfficeViaWinget(): Promise<{
+  ok: boolean
+  message: string
+  status: LibreOfficeStatus
+}> {
+  if (process.platform !== 'win32') {
+    return {
+      ok: false,
+      message: '当前一键安装仅支持 Windows（winget），请手动前往 https://www.libreoffice.org/download/ 下载安装。',
+      status: await getLibreOfficeStatus()
+    }
+  }
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(
+        'winget',
+        [
+          'install',
+          '-e',
+          '--id',
+          'TheDocumentFoundation.LibreOffice',
+          '--accept-source-agreements',
+          '--accept-package-agreements',
+          '--silent'
+        ],
+        { windowsHide: true, stdio: 'pipe' }
+      )
+      let errText = ''
+      const timer = setTimeout(() => {
+        child.kill()
+        reject(new Error('安装超时（10 分钟）'))
+      }, 600_000)
+      child.stderr?.on('data', (c: Buffer) => {
+        errText += c.toString('utf-8')
+      })
+      child.on('error', (err) => {
+        clearTimeout(timer)
+        reject(err)
+      })
+      child.on('close', (code) => {
+        clearTimeout(timer)
+        if (code === 0) resolve()
+        else reject(new Error(`winget 退出码 ${code}${errText ? `：${errText.trim().slice(0, 200)}` : ''}`))
+      })
+    })
+    const status = await getLibreOfficeStatus()
+    return status.available
+      ? { ok: true, message: 'LibreOffice 安装完成，格式互转已立即可用。', status }
+      : { ok: true, message: '安装命令已执行，如按钮仍未激活请重启本软件。', status }
+  } catch (e) {
+    return {
+      ok: false,
+      message: `一键安装失败：${(e as Error).message || String(e)}。你也可以手动前往 https://www.libreoffice.org/download/ 安装。`,
+      status: await getLibreOfficeStatus()
+    }
+  }
+}
+
 /** 调用 LibreOffice 无头模式把源文档转换为指定格式，使用隔离临时目录并在 finally 中清理。 */
 export async function convertWithLibreOffice(
   inputPath: string,

@@ -992,6 +992,7 @@ export default function App() {
             toolId={activeHubTool}
             sidecar={sidecar}
             loStatus={loStatus}
+            onLoStatusChange={setLoStatus}
             onClose={() => setActiveHubTool(null)}
             onOpenInEditor={(f) => {
               dispatch({ type: 'open', tab: makeTab(f.name, null, f.bytes, false) })
@@ -1347,9 +1348,22 @@ export default function App() {
                   <span>PDF 转 Word…</span>
                 </button>
                 {loStatus && !loStatus.available && (
-                  <span className="muted" style={{ fontSize: 11, marginLeft: 4 }} title={loStatus.installHint}>
-                    未检测到 LibreOffice（TXT/MD/HTML 可直接使用）
-                  </span>
+                  <button
+                    disabled={disabled}
+                    style={{ fontSize: 11, marginLeft: 4 }}
+                    title={loStatus.installHint}
+                    onClick={() => {
+                      void guard('安装 LibreOffice', async () => {
+                        info('正在通过 winget 安装 LibreOffice，请稍候…')
+                        const res = await window.api.installLibreOffice()
+                        setLoStatus(res.status)
+                        if (res.ok) info(res.message)
+                        else fail(res.message)
+                      })
+                    }}
+                  >
+                    一键安装 LibreOffice
+                  </button>
                 )}
               </>
             )}

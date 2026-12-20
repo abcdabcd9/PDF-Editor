@@ -31,6 +31,7 @@ const api: PdfWorkstationApi = {
   exportText: (bytes, fmt, suggestedName) =>
     ipcRenderer.invoke(C.sidecarExportText, bytes, fmt, suggestedName),
   getLibreOfficeStatus: () => ipcRenderer.invoke(C.convertStatus),
+  installLibreOffice: () => ipcRenderer.invoke(C.convertInstallLibreOffice),
   convertOfficeToPdf: (extensions) => ipcRenderer.invoke(C.convertToPdf, extensions),
   convertPdfToDocx: (bytes, suggestedName) =>
     ipcRenderer.invoke(C.convertFromPdf, bytes, suggestedName),

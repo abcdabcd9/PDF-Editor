@@ -22,6 +22,7 @@ export const IpcChannels = {
   sidecarMetaWrite: 'sidecar:metaWrite',
   sidecarExportText: 'sidecar:exportText',
   convertStatus: 'convert:status',
+  convertInstallLibreOffice: 'convert:installLibreOffice',
   convertToPdf: 'convert:toPdf',
   convertFromPdf: 'convert:fromPdf',
   // Hub 扩展
@@ -420,6 +421,7 @@ export interface PdfWorkstationApi {
     suggestedName: string
   ): Promise<Result<{ path: string } | null>>
   getLibreOfficeStatus(): Promise<LibreOfficeStatus>
+  installLibreOffice(): Promise<{ ok: boolean; message: string; status: LibreOfficeStatus }>
   convertOfficeToPdf(extensions?: string[]): Promise<Result<OpenedFile | null>>
   convertPdfToDocx(bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string } | null>>
   convertPdfToPdfA(bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string } | null>>

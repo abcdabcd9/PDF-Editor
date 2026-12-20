@@ -16,6 +16,7 @@ interface Props {
   toolId: HubToolId
   sidecar: SidecarStatus | null
   loStatus: LibreOfficeStatus | null
+  onLoStatusChange?: (s: LibreOfficeStatus) => void
   onClose: () => void
   onOpenInEditor: (file: OpenedFile) => void
 }
@@ -94,6 +95,7 @@ export default function StandaloneToolModal({
   toolId,
   sidecar,
   loStatus,
+  onLoStatusChange,
   onClose,
   onOpenInEditor
 }: Props) {
@@ -937,7 +939,35 @@ export default function StandaloneToolModal({
         )}
 
         {needsLibreOffice && !loStatus?.available && (
-          <div className="tool-warn">未检测到本机 LibreOffice，无法执行此格式转换。</div>
+          <div className="tool-warn" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <span>未检测到本机 LibreOffice，无法执行此格式转换。</span>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              style={{ padding: '4px 10px', fontSize: 12, whiteSpace: 'nowrap' }}
+              onClick={() => {
+                void (async () => {
+                  setBusy(true)
+                  setErr('')
+                  setDoneMsg('正在通过 Windows 官方 winget 安装 LibreOffice，请稍候（约 1–3 分钟）…')
+                  try {
+                    const res = await window.api.installLibreOffice()
+                    onLoStatusChange?.(res.status)
+                    if (res.ok) setDoneMsg(res.message)
+                    else {
+                      setDoneMsg('')
+                      setErr(res.message)
+                    }
+                  } finally {
+                    setBusy(false)
+                  }
+                })()
+              }}
+            >
+              一键安装 LibreOffice
+            </button>
+          </div>
         )}
 
         {compareRes && (
