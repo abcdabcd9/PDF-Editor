@@ -82,16 +82,25 @@ def list_system_fonts() -> list[dict[str, str]]:
         return _FONT_CACHE
 
     if os.name == "nt":
-        dirs = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")]
+        windir = os.environ.get("WINDIR", r"C:\Windows")
+        dirs = [
+            os.path.join(windir, "Fonts"),
+            os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Common Files", "Microsoft Shared", "Fonts"),
+            os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "Common Files", "Microsoft Shared", "Fonts"),
+        ]
         local_app = os.environ.get("LOCALAPPDATA")
         if local_app:
             dirs.append(os.path.join(local_app, "Microsoft", "Windows", "Fonts"))
+            # 兼容 Microsoft Office / WPS 等额外字体目录
+            dirs.append(os.path.join(local_app, "Microsoft", "FontCache", "4", "CloudFonts"))
     else:
         dirs = [
             "/System/Library/Fonts",
             "/System/Library/Fonts/Supplemental",
             "/Library/Fonts",
             os.path.expanduser("~/Library/Fonts"),
+            "/opt/homebrew/share/fonts",
+            "/usr/local/share/fonts",
             "/usr/share/fonts",
         ]
 

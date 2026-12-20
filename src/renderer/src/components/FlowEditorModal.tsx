@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FlowBlock, FlowIr, FlowParagraphBlock } from '@shared/ipc'
+import { modKeyLabel } from '../platform'
 
 interface Props {
   sourceBytes: Uint8Array
@@ -337,10 +338,10 @@ export default function FlowEditorModal({ sourceBytes, fileName, focusText, onCl
               <span className="flow-meta-pill">
                 原 {ir.sourcePages} 页{lastPageCount ? ` → 新 ${lastPageCount} 页` : ''} · {ir.blocks.length} 段
               </span>
-              <button type="button" disabled={past.length === 0} onClick={undo} title="撤回（Ctrl+Z）">
+              <button type="button" disabled={past.length === 0} onClick={undo} title={`撤回（${modKeyLabel()}Z）`}>
                 ↩ 撤回
               </button>
-              <button type="button" disabled={future.length === 0} onClick={redo} title="重做（Ctrl+Y）">
+              <button type="button" disabled={future.length === 0} onClick={redo} title={`重做（${modKeyLabel()}Y）`}>
                 ↪ 重做
               </button>
               <button type="button" onClick={() => setShowMargins((v) => !v)}>

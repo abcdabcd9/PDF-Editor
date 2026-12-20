@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { UpdateStatus } from '@shared/ipc'
 import { MoonIcon, SunIcon } from './Icons'
+import { fmtShortcut } from '../platform'
 
 export type DefaultOpenMode = 'read' | 'edit'
 export type ShortcutAction = 'save' | 'saveAs' | 'open' | 'undo' | 'redo' | 'search' | 'home'
@@ -334,7 +335,7 @@ export default function SettingsModal({
                       onClick={() => setRecording(recording === act ? null : act)}
                       title="点击后按下新组合键（Esc 取消）"
                     >
-                      {recording === act ? '请按下快捷键…' : settings.shortcuts[act]}
+                      {recording === act ? '请按下快捷键…' : fmtShortcut(settings.shortcuts[act])}
                     </button>
                   </div>
                 ))}

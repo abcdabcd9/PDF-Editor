@@ -9,6 +9,7 @@ import type {
 } from '@shared/ipc'
 import FontPicker from './FontPicker'
 import ColorPicker from './ColorPicker'
+import { modKeyLabel } from '../platform'
 
 export interface LastEditInfo {
   strategyUsed: 'strategy_a' | 'strategy_b'
@@ -308,7 +309,7 @@ function SingleSpanEditor({
           })
         }}
       >
-        <div className="field-label">新文本（留空可擦除 · Ctrl+B 加粗）</div>
+        <div className="field-label">新文本（留空可擦除 · {modKeyLabel()}B 加粗）</div>
         <textarea
           className="span-textarea"
           rows={3}
@@ -338,7 +339,7 @@ function SingleSpanEditor({
               type="button"
               className={'flow-toggle' + (bold ? ' active' : '')}
               style={{ marginLeft: 'auto', width: 28, height: 24 }}
-              title="加粗（Ctrl+B）"
+              title={`加粗（${modKeyLabel()}B）`}
               onClick={() => setBold((v) => !v)}
             >
               <strong>B</strong>

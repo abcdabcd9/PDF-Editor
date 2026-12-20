@@ -41,7 +41,7 @@ export default function FontPicker({
   )
 
   const matchedFonts = useMemo(() => {
-    if (!q) return fonts.slice(0, 60)
+    if (!q) return fonts
     return fonts.filter((f) => {
       const fname = f.path.split(/[\\/]/).pop()?.toLowerCase() || ''
       return f.name.toLowerCase().includes(q) || fname.includes(q)
@@ -165,7 +165,7 @@ export default function FontPicker({
                 未找到包含“{query}”的字体
               </div>
             ) : (
-              matchedFonts.slice(0, 80).map((f) => (
+              matchedFonts.slice(0, 250).map((f) => (
                 <button
                   key={f.path}
                   type="button"
@@ -182,9 +182,9 @@ export default function FontPicker({
                 </button>
               ))
             )}
-            {matchedFonts.length > 80 && (
+            {matchedFonts.length > 250 && (
               <div className="muted" style={{ padding: '4px 8px', fontSize: 11 }}>
-                仅显示前 80 条，请继续输入字母缩小范围
+                共 {matchedFonts.length} 种，已显示前 250 条，请输入字母快速筛选
               </div>
             )}
           </div>
