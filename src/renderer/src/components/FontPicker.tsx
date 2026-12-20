@@ -53,6 +53,14 @@ export default function FontPicker({
     setOpen(false)
   }
 
+  const toggleDocFont = (matchedPath: string, rawName: string): void => {
+    if (activeRawName === rawName) {
+      pick('', '')
+    } else {
+      pick(matchedPath, rawName)
+    }
+  }
+
   return (
     <div className="field-col font-picker" ref={wrapRef}>
       <div className="font-picker-head">
@@ -64,13 +72,25 @@ export default function FontPicker({
 
       {usableDocFonts.length > 0 && (
         <div className="doc-font-group">
-          <div className="doc-font-label">本文件使用</div>
+          <div className="doc-font-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span>本文件使用（再次点击可取消高亮）</span>
+            {activeRawName && (
+              <button
+                type="button"
+                className="link"
+                style={{ fontSize: 11, padding: 0 }}
+                onClick={() => pick('', '')}
+              >
+                取消高亮
+              </button>
+            )}
+          </div>
           <div className="doc-font-chips">
           <button
             type="button"
             className={'font-chip' + (!value && !activeRawName ? ' active' : '')}
             onClick={() => pick('', '')}
-            title="自动匹配原字体"
+            title="自动匹配原字体并取消高亮"
           >
             自动
           </button>
@@ -88,8 +108,8 @@ export default function FontPicker({
                     ? ' active'
                     : '')
               }
-              onClick={() => pick(f.matchedPath, f.rawName)}
-              title={`原字体 ${f.name}（${f.pageCount} 页${f.subset ? '·子集' : ''}）→ ${f.matchedName}`}
+              onClick={() => toggleDocFont(f.matchedPath, f.rawName)}
+              title={`点击高亮 / 再次点击取消高亮 · 原字体 ${f.name}（${f.pageCount} 页${f.subset ? '·子集' : ''}）→ ${f.matchedName}`}
             >
               {f.name}
               <span className="chip-meta">({f.pageCount}页)</span>

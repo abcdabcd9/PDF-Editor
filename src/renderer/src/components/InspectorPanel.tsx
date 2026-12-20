@@ -207,7 +207,36 @@ function SingleSpanEditor({
   onNudge(spans: TextSpan[], dx: number, dy: number, eraseOnly?: boolean): void
   onHighlightFont?(fontName: string | null): void
 }) {
-  const initBold = Boolean(span.flags & 16) || /bold|black|heavy|semibold|demi|\bbd\b/i.test(span.font)
+  const stripBoldFromFontName = (name: string): string => {
+    const base = name.replace(/^[A-Z]{6}\+/, '')
+    if (/^hebo$/i.test(base)) return 'Helvetica'
+    if (/^hebi$/i.test(base)) return 'Helvetica-Oblique'
+    if (/^tibo$/i.test(base)) return 'Times-Roman'
+    if (/^tibi$/i.test(base)) return 'Times-Italic'
+    if (/^cobo$/i.test(base)) return 'Courier'
+    if (/^cobi$/i.test(base)) return 'Courier-Oblique'
+    if (/bold/i.test(base) && /mt$/i.test(base)) {
+      return base.replace(/[-_, ]?(Bold|SemiBold|DemiBold|ExtraBold|Black|Heavy)/gi, '')
+    }
+    const stripped = base
+      .replace(/[-_, ]?(Bold|SemiBold|DemiBold|ExtraBold|Demi|Black|Heavy|Bd)(?=$|Italic|Oblique)/gi, '')
+      .replace(/[-_, ]$/, '')
+    return stripped || 'Helvetica'
+  }
+
+  const addBoldToFontName = (name: string): string => {
+    const base = name.replace(/^[A-Z]{6}\+/, '')
+    if (/^helv$/i.test(base) || /^helvetica$/i.test(base)) return 'Helvetica-Bold'
+    if (/^tiro$/i.test(base) || /^times-roman$/i.test(base)) return 'Times-Bold'
+    if (/^cour$/i.test(base) || /^courier$/i.test(base)) return 'Courier-Bold'
+    if (/bold|black|heavy|semibold|demi|hebo|tibo|cobo/i.test(base)) return base
+    return `${base}-Bold`
+  }
+
+  const isFontBold = (name: string): boolean =>
+    /bold|black|heavy|semibold|demi|hebo|tibo|cobo|hebi|tibi|cobi|\bbd\b/i.test(name)
+
+  const initBold = Boolean(span.flags & 16) || isFontBold(span.font)
   const [text, setText] = useState(span.text)
   const [size, setSize] = useState(span.size)
   const [color, setColor] = useState(span.color)
@@ -220,7 +249,7 @@ function SingleSpanEditor({
     setText(span.text)
     setSize(span.size)
     setColor(span.color)
-    setBold(Boolean(span.flags & 16) || /bold|black|heavy|semibold|demi|\bbd\b/i.test(span.font))
+    setBold(Boolean(span.flags & 16) || isFontBold(span.font))
   }, [span.id, span.text, span.size, span.color, span.flags, span.font])
 
   return (
@@ -228,12 +257,8 @@ function SingleSpanEditor({
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          const targetFont =
-            bold && !/bold|hebo|tibo|cobo/i.test(span.font)
-              ? `${span.font}-Bold`
-              : !bold && /bold|hebo|tibo|cobo/i.test(span.font)
-                ? span.font.replace(/[-_ ]?(Bold|Bd|Black|Heavy)$/i, '') || 'Helvetica'
-                : span.font
+          const targetFont = bold ? addBoldToFontName(span.font) : stripBoldFromFontName(span.font)
+          const boldChanged = bold !== initBold
           onApplyEdit({
             pageIndex,
             bbox: span.bbox,
@@ -245,7 +270,7 @@ function SingleSpanEditor({
             color,
             rotation: span.rotation,
             preferredFontPath: preferredFontPath || null,
-            forceFallback: forceFallback || (bold !== initBold && !preferredFontPath)
+            forceFallback: forceFallback || (boldChanged && !preferredFontPath)
           })
         }}
       >
