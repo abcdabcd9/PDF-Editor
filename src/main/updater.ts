@@ -90,6 +90,7 @@ export function initUpdater(): void {
 
   ipcMain.handle(IpcChannels.updaterInstall, () => {
     if (!app.isPackaged) return
-    autoUpdater.quitAndInstall(false, true)
+    // isSilent=true: 完全静默升级，不弹出 NSIS 安装向导窗口；isForceRunAfter=true: 升级后自动重新打开
+    autoUpdater.quitAndInstall(true, true)
   })
 }
