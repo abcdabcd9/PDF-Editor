@@ -44,6 +44,7 @@ export default function CertModal({
   const [location, setLocation] = useState('')
   const [visible, setVisible] = useState(true)
   const [signing, setSigning] = useState(false)
+  const [afHint, setAfHint] = useState('')
 
   useEffect(() => {
     if (tab !== 'system') return
@@ -123,7 +124,7 @@ export default function CertModal({
               className={tab === 'system' ? 'primary' : ''}
               onClick={() => setTab('system')}
             >
-              本机已装证书
+              本机证书 / AutoFirma
             </button>
           </div>
         </div>
@@ -267,9 +268,34 @@ export default function CertModal({
                 ))}
               </div>
             )}
-            <div className="modal-actions" style={{ marginTop: 14 }}>
+            <div className="modal-actions" style={{ marginTop: 14, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              {bytes && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setAfHint('')
+                    const r = await window.api.openAutoFirma(bytes, fileName || 'document.pdf')
+                    if (!r.ok) {
+                      setErr(r.error)
+                    } else if (r.data.launched) {
+                      onNotify?.('已启动 AutoFirma，请在其中完成法律效力 PAdES 签名')
+                      onClose()
+                    } else {
+                      setAfHint(`未检测到本地 AutoFirma，可前往官网免费下载：${r.data.downloadUrl}`)
+                    }
+                  }}
+                  title="调用西班牙政府官方 AutoFirma 直接使用本机不可导出证书/智能卡完成 PAdES 签名"
+                >
+                  用 AutoFirma 签名 (PAdES)…
+                </button>
+              )}
               <button onClick={onClose}>关闭</button>
             </div>
+            {afHint && (
+              <div className="muted" style={{ fontSize: 11.5, marginTop: 8, wordBreak: 'break-all' }}>
+                {afHint}
+              </div>
+            )}
           </>
         )}
       </div>
