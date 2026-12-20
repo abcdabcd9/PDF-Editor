@@ -1288,6 +1288,19 @@ input:focus, select:focus, textarea:focus {
   font-size: 12px;
   white-space: nowrap;
 }
+.settings-row select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+:root[data-theme='dark'] .settings-row select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
 .settings-row button.primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -2839,6 +2852,98 @@ input:focus, select:focus, textarea:focus {
   color: var(--accent);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* 便签批注 Liquid Glass 点击气泡层 */
+.note-bubble-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+}
+.note-pin-wrap {
+  position: absolute;
+  pointer-events: none;
+}
+.note-pin-hit {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  transition: box-shadow 140ms ease, background-color 140ms ease;
+}
+.note-pin-hit:hover {
+  background: rgba(245, 158, 11, 0.14);
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.45);
+}
+.note-pin-hit.open {
+  box-shadow: 0 0 0 2px #f59e0b;
+}
+.note-popover {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 10px);
+  width: 248px;
+  max-width: 72vw;
+  pointer-events: auto;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  padding: 10px 12px;
+  color: var(--text);
+  animation: note-pop-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 20;
+}
+@keyframes note-pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.note-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.note-popover-head strong {
+  color: #d97706;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-theme='dark'] .note-popover-head strong {
+  color: #fbbf24;
+}
+.note-popover-close {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.note-popover-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.note-popover-body {
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 /* 全局修复黑夜模式下原生 <select> 下拉菜单白底白字 */

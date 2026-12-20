@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import PageCanvas from './PageCanvas'
 import TextOverlay, { type EditTool } from './TextOverlay'
+import NoteBubbleLayer from './NoteBubbleLayer'
 import type { PDFDocumentProxy } from '../pdf'
 import type { ParseTextResult, SearchMatch } from '@shared/ipc'
 
@@ -231,6 +232,7 @@ export default function Viewer({
                 onMoveSpans={(spans, dx, dy) => onMoveSpans?.(i, spans, dx, dy)}
               />
             ) : null}
+            <NoteBubbleLayer doc={doc} pageIndex={i} scale={scale} />
           </>
         )
         return (
