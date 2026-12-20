@@ -388,8 +388,10 @@ function SingleSpanEditor({
             擦除
           </button>
         </div>
-        <div className="muted" style={{ fontSize: 11 }}>
-          快捷键：方向键微调 ±1pt（Shift ±5pt），Delete 擦除
+        <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>
+          将使用字体：<strong>{preferredFontPath ? (fonts.find((f) => f.path === preferredFontPath)?.name || preferredFontPath.split(/[\\/]/).pop()) : (bold ? addBoldToFontName(span.font) : stripBoldFromFontName(span.font))}</strong>
+          <br />
+          快捷键：方向键微调 ±1pt（Shift ±5pt），选中后可直接拖拽磁吸移动，Delete 擦除
         </div>
       </form>
 

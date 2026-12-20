@@ -27,6 +27,8 @@ function makeParagraph(ref?: FlowParagraphBlock): FlowParagraphBlock {
 
 export default function FlowEditorModal({ sourceBytes, fileName, focusText, onClose, onApply }: Props) {
   const [ir, setIr] = useState<FlowIr | null>(null)
+  const [past, setPast] = useState<FlowIr[]>([])
+  const [future, setFuture] = useState<FlowIr[]>([])
   const [loading, setLoading] = useState(true)
   const [rendering, setRendering] = useState(false)
   const [err, setErr] = useState('')
@@ -34,6 +36,37 @@ export default function FlowEditorModal({ sourceBytes, fileName, focusText, onCl
   const [showMargins, setShowMargins] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [lastPageCount, setLastPageCount] = useState<number | null>(null)
+
+  const commitIr = (updater: (prev: FlowIr) => FlowIr) => {
+    setIr((prev) => {
+      if (!prev) return prev
+      const next = updater(prev)
+      if (next === prev) return prev
+      setPast((p) => [...p.slice(-39), prev])
+      setFuture([])
+      return next
+    })
+  }
+
+  const undo = () => {
+    setPast((p) => {
+      if (p.length === 0 || !ir) return p
+      const prev = p[p.length - 1]
+      setFuture((f) => [ir, ...f.slice(0, 39)])
+      setIr(prev)
+      return p.slice(0, -1)
+    })
+  }
+
+  const redo = () => {
+    setFuture((f) => {
+      if (f.length === 0 || !ir) return f
+      const next = f[0]
+      setPast((p) => [...p.slice(-39), ir])
+      setIr(next)
+      return f.slice(1)
+    })
+  }
 
   useEffect(() => {
     let alive = true
@@ -45,6 +78,8 @@ export default function FlowEditorModal({ sourceBytes, fileName, focusText, onCl
       if (!res.ok) setErr(res.error)
       else {
         setIr(res.data)
+        setPast([])
+        setFuture([])
         const needle = (focusText ?? '').trim().toLowerCase()
         if (needle) {
           const hit = res.data.blocks.find(
@@ -70,40 +105,103 @@ export default function FlowEditorModal({ sourceBytes, fileName, focusText, onCl
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (past.length > 0) {
+          e.preventDefault()
+          undo()
+        }
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+        if (future.length > 0) {
+          e.preventDefault()
+          redo()
+        }
+        return
+      }
       if (e.key === 'Escape' && !rendering) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [rendering, onClose])
+  })
 
   const updateBlock = (id: string, patch: Partial<FlowParagraphBlock>) => {
-    setIr((prev) =>
-      prev
-        ? {
-            ...prev,
-            blocks: prev.blocks.map((b) =>
-              b.id === id && b.type === 'paragraph' ? { ...b, ...patch } : b
-            )
-          }
-        : prev
-    )
+    commitIr((prev) => ({
+      ...prev,
+      blocks: prev.blocks.map((b) =>
+        b.id === id && b.type === 'paragraph' ? { ...b, ...patch } : b
+      )
+    }))
   }
 
   const insertAfter = (idx: number) => {
-    setIr((prev) => {
-      if (!prev) return prev
+    let createdId = ''
+    commitIr((prev) => {
       const ref = prev.blocks[idx]
       const nextBlock = makeParagraph(ref?.type === 'paragraph' ? ref : undefined)
+      createdId = nextBlock.id
       const blocks = [...prev.blocks]
       blocks.splice(idx + 1, 0, nextBlock)
-      setActiveId(nextBlock.id)
       return { ...prev, blocks }
     })
+    if (createdId) {
+      setActiveId(createdId)
+      setTimeout(() => {
+        const el = document.querySelector(`[data-flow-id="${createdId}"] textarea`) as HTMLTextAreaElement | null
+        el?.focus()
+      }, 30)
+    }
+  }
+
+  const splitBlock = (idx: number, cursorPos: number) => {
+    let createdId = ''
+    commitIr((prev) => {
+      const cur = prev.blocks[idx]
+      if (!cur || cur.type !== 'paragraph') return prev
+      const head = cur.text.slice(0, cursorPos)
+      const tail = cur.text.slice(cursorPos)
+      const nextBlock = { ...makeParagraph(cur), text: tail }
+      createdId = nextBlock.id
+      const blocks = [...prev.blocks]
+      blocks[idx] = { ...cur, text: head }
+      blocks.splice(idx + 1, 0, nextBlock)
+      return { ...prev, blocks }
+    })
+    if (createdId) {
+      setActiveId(createdId)
+      setTimeout(() => {
+        const el = document.querySelector(`[data-flow-id="${createdId}"] textarea`) as HTMLTextAreaElement | null
+        el?.focus()
+        el?.setSelectionRange(0, 0)
+      }, 30)
+    }
+  }
+
+  const mergeWithPrev = (idx: number) => {
+    if (idx <= 0 || !ir) return
+    const prevBlock = ir.blocks[idx - 1]
+    const curBlock = ir.blocks[idx]
+    if (!prevBlock || prevBlock.type !== 'paragraph' || !curBlock || curBlock.type !== 'paragraph') return
+    const mergePos = prevBlock.text.length
+    commitIr((prev) => {
+      const blocks = [...prev.blocks]
+      const p = blocks[idx - 1]
+      const c = blocks[idx]
+      if (!p || p.type !== 'paragraph' || !c || c.type !== 'paragraph') return prev
+      blocks[idx - 1] = { ...p, text: p.text + c.text }
+      blocks.splice(idx, 1)
+      return { ...prev, blocks }
+    })
+    setActiveId(prevBlock.id)
+    setTimeout(() => {
+      const el = document.querySelector(`[data-flow-id="${prevBlock.id}"] textarea`) as HTMLTextAreaElement | null
+      el?.focus()
+      el?.setSelectionRange(mergePos, mergePos)
+    }, 30)
   }
 
   const moveBlock = (idx: number, dir: -1 | 1) => {
-    setIr((prev) => {
-      if (!prev) return prev
+    commitIr((prev) => {
       const target = idx + dir
       if (target < 0 || target >= prev.blocks.length) return prev
       const blocks = [...prev.blocks]
@@ -113,9 +211,7 @@ export default function FlowEditorModal({ sourceBytes, fileName, focusText, onCl
   }
 
   const removeBlock = (id: string) => {
-    setIr((prev) =>
-      prev ? { ...prev, blocks: prev.blocks.filter((b) => b.id !== id) } : prev
-    )
+    commitIr((prev) => ({ ...prev, blocks: prev.blocks.filter((b) => b.id !== id) }))
   }
 
   const renderAndDo = async (mode: 'apply' | 'download') => {
@@ -185,7 +281,7 @@ export default function FlowEditorModal({ sourceBytes, fileName, focusText, onCl
           className="flow-paper-input"
           rows={Math.min(18, lineEstimate)}
           value={b.text}
-          placeholder="点击输入内容（自动折行，放不下自动顺延到下一页）…"
+          placeholder="点击输入（Enter 拆段 · Shift+Enter 换行 · 开头按 Backspace 合并上段）…"
           style={{
             fontWeight: b.bold ? 700 : 400,
             fontStyle: b.italic ? 'italic' : 'normal',
@@ -196,6 +292,20 @@ export default function FlowEditorModal({ sourceBytes, fileName, focusText, onCl
             marginBottom: `${Math.max(0, Math.min(18, b.spaceAfter * 0.5))}px`
           }}
           onChange={(e) => updateBlock(b.id, { text: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              splitBlock(idx, e.currentTarget.selectionStart ?? b.text.length)
+            } else if (
+              e.key === 'Backspace' &&
+              idx > 0 &&
+              e.currentTarget.selectionStart === 0 &&
+              e.currentTarget.selectionEnd === 0
+            ) {
+              e.preventDefault()
+              mergeWithPrev(idx)
+            }
+          }}
         />
         <button
           type="button"
@@ -227,6 +337,12 @@ export default function FlowEditorModal({ sourceBytes, fileName, focusText, onCl
               <span className="flow-meta-pill">
                 原 {ir.sourcePages} 页{lastPageCount ? ` → 新 ${lastPageCount} 页` : ''} · {ir.blocks.length} 段
               </span>
+              <button type="button" disabled={past.length === 0} onClick={undo} title="撤回（Ctrl+Z）">
+                ↩ 撤回
+              </button>
+              <button type="button" disabled={future.length === 0} onClick={redo} title="重做（Ctrl+Y）">
+                ↪ 重做
+              </button>
               <button type="button" onClick={() => setShowMargins((v) => !v)}>
                 {showMargins ? '收起页边距' : '页边距设置'}
               </button>
@@ -410,13 +526,46 @@ export default function FlowEditorModal({ sourceBytes, fileName, focusText, onCl
               </div>
             )}
 
-            {/* 模拟干净宽敞的纸张文档流视图 */}
+            {/* 模拟干净宽敞的纸张文档流视图（含实时预估分页虚线） */}
             <div className="flow-paper-scroll">
               <div className="flow-paper-sheet">
                 {ir.blocks.length === 0 ? (
                   <div className="queue-empty">未检测到正文段落（若是扫描件，请先使用「本地 OCR 识别」）</div>
                 ) : (
-                  ir.blocks.map((b, i) => renderBlock(b, i, ir.blocks.length))
+                  (() => {
+                    const usableH = Math.max(200, (ir.pageHeight || 842) - (ir.margins.top || 48) - (ir.margins.bottom || 48))
+                    const usableW = Math.max(200, (ir.pageWidth || 595) - (ir.margins.left || 48) - (ir.margins.right || 48))
+                    let y = 0
+                    let pageNum = 1
+                    const els: React.ReactNode[] = []
+                    ir.blocks.forEach((b, i) => {
+                      let bh = 0
+                      if (b.type === 'image') {
+                        bh = Math.min(260, Math.max(48, (b.height || 100) * 0.6)) + 10
+                      } else {
+                        const charsPerLine = Math.max(16, Math.floor(usableW / Math.max(5.5, (b.size || 10) * 0.56)))
+                        const lines = Math.max(
+                          1,
+                          b.text
+                            .split('\n')
+                            .reduce((acc, ln) => acc + Math.max(1, Math.ceil((ln.length || 1) / charsPerLine)), 0)
+                        )
+                        bh = lines * (b.size || 10) * (b.lineHeight || 1.4) + (b.spaceAfter || 6)
+                      }
+                      if (y > 0 && y + bh > usableH) {
+                        els.push(
+                          <div key={`pb-${pageNum}-${b.id}`} className="flow-page-break">
+                            <span>第 {pageNum} 页结束 · 以下内容自动顺延至第 {pageNum + 1} 页（预估）</span>
+                          </div>
+                        )
+                        pageNum += 1
+                        y = 0
+                      }
+                      y += bh
+                      els.push(renderBlock(b, i, ir.blocks.length))
+                    })
+                    return els
+                  })()
                 )}
               </div>
             </div>

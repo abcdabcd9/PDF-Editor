@@ -19,12 +19,15 @@ interface Props {
   selectedSpanIds?: Set<string>
   selectedSpanByPage?: Record<number, Set<string>>
   highlightFontName?: string | null
+  viewMode?: 'continuous' | 'single' | 'dual'
+  currentPage?: number
   onSelectSpans?(pageIndex: number, ids: string[], add: boolean): void
   onPlaceText?(pageIndex: number, x: number, y: number): void
   onPlaceNote?(pageIndex: number, x: number, y: number): void
   onHighlight?(pageIndex: number, bbox: [number, number, number, number]): void
   onInk?(pageIndex: number, points: [number, number][]): void
   onShiftAt?(pageIndex: number, y: number): void
+  onMoveSpans?(pageIndex: number, spans: import('@shared/ipc').TextSpan[], dx: number, dy: number): void
   searchMatches?: SearchMatch[]
   activeMatchIndex?: number
 }
@@ -43,12 +46,15 @@ export default function Viewer({
   selectedSpanIds,
   selectedSpanByPage,
   highlightFontName,
+  viewMode = 'continuous',
+  currentPage = 0,
   onSelectSpans,
   onPlaceText,
   onPlaceNote,
   onHighlight,
   onInk,
   onShiftAt,
+  onMoveSpans,
   searchMatches,
   activeMatchIndex
 }: Props) {
@@ -157,14 +163,25 @@ export default function Viewer({
     onPageChange(best)
   }
 
+  const visibleIndices =
+    viewMode === 'single'
+      ? [Math.max(0, Math.min(pageCount - 1, currentPage))]
+      : Array.from({ length: pageCount }, (_, i) => i)
+
   return (
     <div
-      className={'viewer' + (canPanWithLeft ? ' can-pan' : '') + (panning ? ' panning' : '')}
+      className={
+        'viewer' +
+        (canPanWithLeft ? ' can-pan' : '') +
+        (panning ? ' panning' : '') +
+        (viewMode === 'dual' ? ' mode-dual' : '') +
+        (viewMode === 'single' ? ' mode-single' : '')
+      }
       ref={scroller}
       onScroll={onScroll}
       onMouseDown={onPanStart}
     >
-      {Array.from({ length: pageCount }, (_, i) => {
+      {visibleIndices.map((i) => {
         const parsed = editMode ? parsedPages?.[i] : undefined
         const pageMatches = searchMatches
           ? searchMatches
@@ -207,6 +224,7 @@ export default function Viewer({
                 onHighlight={(bbox) => onHighlight?.(i, bbox)}
                 onInk={(pts) => onInk?.(i, pts)}
                 onShiftAt={(y) => onShiftAt?.(i, y)}
+                onMoveSpans={(spans, dx, dy) => onMoveSpans?.(i, spans, dx, dy)}
               />
             ) : null}
           </>

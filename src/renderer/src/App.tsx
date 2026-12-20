@@ -22,6 +22,7 @@ import {
 import { currentBytes, initialState, isDirty, makeTab, reducer, type DocTab } from './store'
 import { renderPageToBlob, toPngBytes, usePdfDoc } from './pdf'
 import Thumbnails from './components/Thumbnails'
+import OutlinePanel from './components/OutlinePanel'
 import Viewer from './components/Viewer'
 import Dialogs, { type DialogResult, type DialogState } from './components/Dialogs'
 import InspectorPanel, { type LastEditInfo } from './components/InspectorPanel'
@@ -167,6 +168,8 @@ export default function App() {
   const [activeHubTool, setActiveHubTool] = useState<HubToolId | null>(null)
   const [flowOpen, setFlowOpen] = useState(false)
   const [highlightFontName, setHighlightFontName] = useState<string | null>(null)
+  const [sidebarTab, setSidebarTab] = useState<'thumbs' | 'outline'>('thumbs')
+  const [viewMode, setViewMode] = useState<'continuous' | 'single' | 'dual'>('continuous')
   const [mode, setMode] = useState<WorkMode>('编辑')
   const [sidecar, setSidecar] = useState<SidecarStatus | null>(null)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
@@ -270,7 +273,15 @@ export default function App() {
   useEffect(() => {
     setPage(0)
     setSpanSel({ page: 0, ids: [] })
+    setNotice(null)
+    setHighlightFontName(null)
   }, [state.activeId])
+  useEffect(() => {
+    if (!notice) return
+    const ms = notice.kind === 'error' ? 6000 : 4000
+    const timer = window.setTimeout(() => setNotice(null), ms)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   useEffect(() => {
     if (docError) fail(`预览失败：${docError}`)
   }, [docError])
@@ -1558,17 +1569,37 @@ export default function App() {
               aria-hidden={!showSidebar}
             >
               <div className="sidebar-inner" style={{ width: sidebarWidth }}>
-                <Thumbnails
-                  doc={doc}
-                  pageCount={pageCount}
-                  selected={selected}
-                  currentPage={page}
-                  onSelect={(sel) => dispatch({ type: 'select', id: tab.id, selected: sel })}
-                  onJump={jumpTo}
-                  onReorder={(order, newSel) =>
-                    void runOp('重排页面', { type: 'reorder', order }, { selectAfter: newSel })
-                  }
-                />
+                <div className="sidebar-switch">
+                  <button
+                    type="button"
+                    className={sidebarTab === 'thumbs' ? 'active' : ''}
+                    onClick={() => setSidebarTab('thumbs')}
+                  >
+                    缩略图
+                  </button>
+                  <button
+                    type="button"
+                    className={sidebarTab === 'outline' ? 'active' : ''}
+                    onClick={() => setSidebarTab('outline')}
+                  >
+                    目录
+                  </button>
+                </div>
+                {sidebarTab === 'thumbs' ? (
+                  <Thumbnails
+                    doc={doc}
+                    pageCount={pageCount}
+                    selected={selected}
+                    currentPage={page}
+                    onSelect={(sel) => dispatch({ type: 'select', id: tab.id, selected: sel })}
+                    onJump={jumpTo}
+                    onReorder={(order, newSel) =>
+                      void runOp('重排页面', { type: 'reorder', order }, { selectAfter: newSel })
+                    }
+                  />
+                ) : (
+                  <OutlinePanel doc={doc} onJump={jumpTo} />
+                )}
               </div>
             </aside>
             {showSidebar && (
@@ -1598,6 +1629,8 @@ export default function App() {
               selectedSpanIds={selectedSpanIdSet}
               selectedSpanByPage={selectedSpanByPage}
               highlightFontName={highlightFontName}
+              viewMode={viewMode}
+              currentPage={page}
               onSelectSpans={onSelectSpans}
               onPlaceText={(p, x, y) => setEditDialog({ kind: 'text', pageIndex: p, x, y })}
               onPlaceNote={(p, x, y) => setEditDialog({ kind: 'note', pageIndex: p, x, y })}
@@ -1624,6 +1657,10 @@ export default function App() {
                 })
               }
               onShiftAt={(p, y) => setEditDialog({ kind: 'shift', pageIndex: p, splitY: y })}
+              onMoveSpans={(p, spans, dx, dy) => {
+                setSpanSel({ page: p, ids: spans.map((s) => s.id) })
+                void nudgeOrErase(spans, dx, dy, false)
+              }}
               searchMatches={searchMatches}
               activeMatchIndex={activeMatchIdx}
             />
@@ -1741,12 +1778,50 @@ export default function App() {
       </main>
 
       <footer className="status">
-        <span className={notice?.kind === 'error' ? 'err' : ''}>
+        <span className={notice?.kind === 'error' ? 'err' : ''} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           {busy ? `⏳ ${busy}…` : (notice?.text ?? '就绪')}
+          {!busy && notice && (
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              title="关闭提示"
+              style={{
+                border: 0,
+                background: 'transparent',
+                color: 'inherit',
+                cursor: 'pointer',
+                fontSize: 13,
+                lineHeight: 1,
+                padding: '0 4px',
+                opacity: 0.75
+              }}
+            >
+              ×
+            </button>
+          )}
         </span>
         <span className="status-right">
           {hasDoc ? (
-            <span className="page-jump">
+            <>
+              <span className="view-mode-switch" role="group" aria-label="阅读视图模式">
+                {(
+                  [
+                    ['continuous', '连续'],
+                    ['single', '单页'],
+                    ['dual', '双页']
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={viewMode === m ? 'active' : ''}
+                    onClick={() => setViewMode(m)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </span>
+              <span className="page-jump">
               第
               <span className="page-jump-box">
                 <input
@@ -1812,7 +1887,8 @@ export default function App() {
                 </span>
               </span>
               /{pageCount} 页 · 已选 {selected.length} 页 ·
-            </span>
+              </span>
+            </>
           ) : null}
           <span
             className="status-sidecar"
