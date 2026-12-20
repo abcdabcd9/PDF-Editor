@@ -367,6 +367,9 @@ function registerIpc(): void {
         }[]
       >
     > => {
+      if (process.platform !== 'win32') {
+        return { ok: true, data: [] }
+      }
       try {
         const ps =
           "Get-ChildItem -Path Cert:\\CurrentUser\\My | Select-Object Subject, Issuer, @{N='NotAfter';E={$_.NotAfter.ToString('yyyy-MM-dd')}}, HasPrivateKey, Thumbprint | ConvertTo-Json -Compress"

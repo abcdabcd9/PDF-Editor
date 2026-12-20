@@ -81,10 +81,19 @@ def list_system_fonts() -> list[dict[str, str]]:
     if _FONT_CACHE is not None:
         return _FONT_CACHE
 
-    dirs = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")]
-    local_app = os.environ.get("LOCALAPPDATA")
-    if local_app:
-        dirs.append(os.path.join(local_app, "Microsoft", "Windows", "Fonts"))
+    if os.name == "nt":
+        dirs = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")]
+        local_app = os.environ.get("LOCALAPPDATA")
+        if local_app:
+            dirs.append(os.path.join(local_app, "Microsoft", "Windows", "Fonts"))
+    else:
+        dirs = [
+            "/System/Library/Fonts",
+            "/System/Library/Fonts/Supplemental",
+            "/Library/Fonts",
+            os.path.expanduser("~/Library/Fonts"),
+            "/usr/share/fonts",
+        ]
 
     seen_names: set[str] = set()
     fonts: list[dict[str, str]] = []

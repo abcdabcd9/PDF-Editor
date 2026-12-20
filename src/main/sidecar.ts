@@ -38,7 +38,8 @@ const REQUEST_TIMEOUT_MS = 15_000
 function getSidecarPaths(): { dir: string; executable: string; args: string[]; exists: boolean } {
   if (app.isPackaged) {
     const dir = join(process.resourcesPath, 'pdf-engine')
-    const bundledExe = join(dir, 'pdf-engine.exe')
+    const bundledName = process.platform === 'win32' ? 'pdf-engine.exe' : 'pdf-engine'
+    const bundledExe = join(dir, bundledName)
     if (existsSync(bundledExe)) {
       return { dir, executable: bundledExe, args: [], exists: true }
     }
