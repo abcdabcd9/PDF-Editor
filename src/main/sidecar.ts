@@ -6,7 +6,9 @@ import { createServer } from 'net'
 import { join } from 'path'
 import {
   IpcChannels,
+  type CompareResult,
   type CompressResult,
+  type CropOptions,
   type DocumentFont,
   type EditTextRequest,
   type EditTextResult,
@@ -15,9 +17,11 @@ import {
   type ParseTextResult,
   type PdfMetadata,
   type PreprocessOptions,
+  type RepairResult,
   type SearchMatch,
   type SecurityOptions,
   type SidecarStatus,
+  type SummarizeResult,
   type SystemFont
 } from '../shared/ipc'
 
@@ -117,12 +121,16 @@ class SidecarManager {
     this.port = port
     this.token = token
 
-    const child = spawn(python, [script, '--host', '127.0.0.1', '--port', String(port)], {
-      cwd: dir,
-      env: { ...process.env, SIDECAR_TOKEN: token, PYTHONUNBUFFERED: '1' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true
-    })
+    const child = spawn(
+      python,
+      [script, '--host', '127.0.0.1', '--port', String(port), '--parent-pid', String(process.pid)],
+      {
+        cwd: dir,
+        env: { ...process.env, SIDECAR_TOKEN: token, PYTHONUNBUFFERED: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true
+      }
+    )
     this.proc = child
 
     let stderrBuf = ''
@@ -601,6 +609,82 @@ class SidecarManager {
   public async convertPdfToDocx(bytes: Uint8Array): Promise<Uint8Array> {
     const res = await this.postPdfForm('/v1/pdf/to-docx', bytes, {}, 120_000)
     return new Uint8Array(await res.arrayBuffer())
+  }
+
+  public async repairPdf(bytes: Uint8Array): Promise<RepairResult> {
+    const res = await this.postPdfForm('/v1/pdf/repair', bytes, {}, 60_000)
+    const out = new Uint8Array(await res.arrayBuffer())
+    return {
+      bytes: out,
+      pageCount: Number(res.headers.get('X-Repair-Pages') || 0),
+      verifiedPages: Number(res.headers.get('X-Repair-Verified-Pages') || 0),
+      origSize: Number(res.headers.get('X-Orig-Size') || bytes.length),
+      newSize: Number(res.headers.get('X-New-Size') || out.length)
+    }
+  }
+
+  public async cropPdf(bytes: Uint8Array, opts: CropOptions): Promise<Uint8Array> {
+    const res = await this.postPdfForm(
+      '/v1/pdf/crop',
+      bytes,
+      { payload: JSON.stringify(opts) },
+      30_000
+    )
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
+  public async comparePdfs(bytesA: Uint8Array, bytesB: Uint8Array): Promise<CompareResult> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error(`Python Sidecar 未就绪（当前状态：${this.status.state}）`)
+    }
+    const form = new FormData()
+    form.append('fileA', new Blob([bytesA.slice()], { type: 'application/pdf' }), 'a.pdf')
+    form.append('fileB', new Blob([bytesB.slice()], { type: 'application/pdf' }), 'b.pdf')
+    const res = await fetch(`http://127.0.0.1:${this.port}/v1/pdf/compare`, {
+      method: 'POST',
+      headers: { 'X-Sidecar-Token': this.token },
+      body: form,
+      signal: AbortSignal.timeout(60_000)
+    })
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`
+      try {
+        const err = (await res.json()) as { code?: string; message?: string }
+        if (err.message) msg = `${err.code ? `[${err.code}] ` : ''}${err.message}`
+      } catch {
+        /* ignore */
+      }
+      throw new Error(msg)
+    }
+    return (await res.json()) as CompareResult
+  }
+
+  public async convertPdfToXlsx(bytes: Uint8Array): Promise<{ bytes: Uint8Array; tablesFound: number }> {
+    const res = await this.postPdfForm('/v1/pdf/to-xlsx', bytes, {}, 90_000)
+    const out = new Uint8Array(await res.arrayBuffer())
+    return {
+      bytes: out,
+      tablesFound: Number(res.headers.get('X-Tables-Found') || 0)
+    }
+  }
+
+  public async convertPdfToPptx(bytes: Uint8Array, dpi = 150): Promise<Uint8Array> {
+    const res = await this.postPdfForm('/v1/pdf/to-pptx', bytes, { dpi: String(dpi) }, 120_000)
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
+  public async summarizePdf(
+    bytes: Uint8Array,
+    maxSentences = 8,
+    maxKeywords = 12
+  ): Promise<SummarizeResult> {
+    const res = await this.postPdfForm(
+      '/v1/pdf/summarize',
+      bytes,
+      { maxSentences: String(maxSentences), maxKeywords: String(maxKeywords) },
+      30_000
+    )
+    return (await res.json()) as SummarizeResult
   }
 }
 

@@ -257,7 +257,7 @@ def apply_security_save(
 
     try:
         if mode == "decrypt":
-            password = str(payload.get("password", ""))
+            password = str(payload.get("password") or payload.get("currentPassword") or "")
             if doc.is_encrypted:
                 ok = doc.authenticate(password)
                 if not ok:

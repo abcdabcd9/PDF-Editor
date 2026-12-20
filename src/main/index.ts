@@ -5,7 +5,9 @@ import { basename, join } from 'path'
 import { randomUUID } from 'crypto'
 import {
   IpcChannels,
+  type CompareResult,
   type CompressResult,
+  type CropOptions,
   type DocumentFont,
   type EditTextRequest,
   type EditTextResult,
@@ -15,9 +17,11 @@ import {
   type ParseTextResult,
   type PdfMetadata,
   type PreprocessOptions,
+  type RepairResult,
   type Result,
   type SearchMatch,
   type SecurityOptions,
+  type SummarizeResult,
   type SystemFont
 } from '@shared/ipc'
 import { registerPdfIpc } from './ipc'
@@ -29,7 +33,7 @@ function createWindow(): void {
     width: 1280,
     height: 800,
     show: false,
-    title: 'UES-PDF-WIN',
+    title: 'PDF编辑器',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -217,25 +221,167 @@ function registerIpc(): void {
     }
   )
   ipcMain.handle(IpcChannels.convertStatus, () => getLibreOfficeStatus())
-  ipcMain.handle(IpcChannels.convertToPdf, async (): Promise<Result<OpenedFile | null>> => {
-    try {
-      const r = await dialog.showOpenDialog({
-        title: '选择要转为 PDF 的文档',
-        filters: [
-          {
-            name: 'Office / 文档',
-            extensions: ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'rtf', 'html', 'htm', 'md', 'txt']
-          }
-        ],
-        properties: ['openFile']
-      })
-      if (r.canceled || r.filePaths.length === 0) return { ok: true, data: null }
-      const converted = await convertWithLibreOffice(r.filePaths[0], 'pdf')
-      return { ok: true, data: { path: '', name: converted.name, bytes: converted.bytes } }
-    } catch (e) {
-      return { ok: false, error: (e as Error).message || String(e) }
+  ipcMain.handle(
+    IpcChannels.convertToPdf,
+    async (_e, extensions?: string[]): Promise<Result<OpenedFile | null>> => {
+      try {
+        const exts =
+          extensions && extensions.length > 0
+            ? extensions
+            : ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'rtf', 'html', 'htm', 'md', 'txt']
+        const r = await dialog.showOpenDialog({
+          title: '选择要转为 PDF 的文档',
+          filters: [{ name: '源文档', extensions: exts }],
+          properties: ['openFile']
+        })
+        if (r.canceled || r.filePaths.length === 0) return { ok: true, data: null }
+        const converted = await convertWithLibreOffice(r.filePaths[0], 'pdf')
+        return { ok: true, data: { path: '', name: converted.name, bytes: converted.bytes } }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
     }
-  })
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarRepair,
+    async (_e, bytes: Uint8Array): Promise<Result<RepairResult>> => {
+      try {
+        return { ok: true, data: await sidecar.repairPdf(bytes) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarCrop,
+    async (_e, bytes: Uint8Array, opts: CropOptions): Promise<Result<Uint8Array>> => {
+      try {
+        return { ok: true, data: await sidecar.cropPdf(bytes, opts) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarCompare,
+    async (_e, bytesA: Uint8Array, bytesB: Uint8Array): Promise<Result<CompareResult>> => {
+      try {
+        return { ok: true, data: await sidecar.comparePdfs(bytesA, bytesB) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarToXlsx,
+    async (
+      _e,
+      bytes: Uint8Array,
+      suggestedName: string
+    ): Promise<Result<{ path: string; tablesFound: number } | null>> => {
+      try {
+        const stemName = basename(suggestedName).replace(/\.pdf$/i, '') || 'document'
+        const r = await dialog.showSaveDialog({
+          title: '导出为 Excel (.xlsx)',
+          defaultPath: `${stemName}.xlsx`,
+          filters: [{ name: 'Excel 表格', extensions: ['xlsx'] }]
+        })
+        if (r.canceled || !r.filePath) return { ok: true, data: null }
+        const res = await sidecar.convertPdfToXlsx(bytes)
+        await fs.writeFile(r.filePath, res.bytes)
+        return { ok: true, data: { path: r.filePath, tablesFound: res.tablesFound } }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarToPptx,
+    async (
+      _e,
+      bytes: Uint8Array,
+      suggestedName: string,
+      dpi = 150
+    ): Promise<Result<{ path: string } | null>> => {
+      try {
+        const stemName = basename(suggestedName).replace(/\.pdf$/i, '') || 'document'
+        const r = await dialog.showSaveDialog({
+          title: '导出为 PowerPoint (.pptx)',
+          defaultPath: `${stemName}.pptx`,
+          filters: [{ name: 'PowerPoint 演示文稿', extensions: ['pptx'] }]
+        })
+        if (r.canceled || !r.filePath) return { ok: true, data: null }
+        const pptxBytes = await sidecar.convertPdfToPptx(bytes, dpi)
+        await fs.writeFile(r.filePath, pptxBytes)
+        return { ok: true, data: { path: r.filePath } }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarSummarize,
+    async (
+      _e,
+      bytes: Uint8Array,
+      maxSentences = 8,
+      maxKeywords = 12
+    ): Promise<Result<SummarizeResult>> => {
+      try {
+        return { ok: true, data: await sidecar.summarizePdf(bytes, maxSentences, maxKeywords) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.convertToPdfA,
+    async (_e, bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string } | null>> => {
+      const stemName = basename(suggestedName).replace(/\.pdf$/i, '') || 'document'
+      const r = await dialog.showSaveDialog({
+        title: '导出为归档 PDF/A',
+        defaultPath: `${stemName}_PDFA.pdf`,
+        filters: [{ name: 'PDF/A 文档', extensions: ['pdf'] }]
+      })
+      if (r.canceled || !r.filePath) return { ok: true, data: null }
+      const workDir = join(tmpdir(), 'ues-pdf-win', `pdfa-${randomUUID()}`)
+      try {
+        await fs.mkdir(workDir, { recursive: true })
+        const srcPath = join(workDir, `${stemName}.pdf`)
+        await fs.writeFile(srcPath, bytes)
+        const filter = 'writer_pdf_Export:{"SelectPdfVersion":{"type":"long","value":"1"}}'
+        const converted = await convertWithLibreOffice(srcPath, 'pdf', filter, 'writer_pdf_import')
+        await fs.writeFile(r.filePath, converted.bytes)
+        return { ok: true, data: { path: r.filePath } }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      } finally {
+        await fs.rm(workDir, { recursive: true, force: true }).catch(() => undefined)
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.fileSaveText,
+    async (
+      _e,
+      content: string,
+      suggestedName: string,
+      ext: 'md' | 'txt' | 'html'
+    ): Promise<Result<{ path: string } | null>> => {
+      try {
+        const r = await dialog.showSaveDialog({
+          title: `保存 ${ext.toUpperCase()} 文件`,
+          defaultPath: `${suggestedName}.${ext}`,
+          filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
+        })
+        if (r.canceled || !r.filePath) return { ok: true, data: null }
+        await fs.writeFile(r.filePath, content, 'utf-8')
+        return { ok: true, data: { path: r.filePath } }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
   ipcMain.handle(
     IpcChannels.convertFromPdf,
     async (_e, bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string } | null>> => {

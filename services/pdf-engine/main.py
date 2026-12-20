@@ -8,6 +8,8 @@ import json
 import math
 import os
 import signal
+import threading
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -36,6 +38,14 @@ from p3_ops import (
     redact_pdf_regions,
     run_ocr_on_pdf,
     write_metadata,
+)
+from hub_ops import (
+    compare_pdf_docs,
+    crop_pdf_doc,
+    pdf_to_pptx_bytes,
+    pdf_to_xlsx_bytes,
+    repair_pdf_bytes,
+    summarize_pdf_doc,
 )
 
 SERVICE_NAME = "ues-pdf-engine"
@@ -552,12 +562,167 @@ async def add_element_endpoint(
         doc.close()
 
 
+@app.post("/v1/pdf/repair", dependencies=[Depends(verify_token)])
+async def repair_endpoint(file: UploadFile = File(...)) -> Response:
+    data = await file.read()
+    if len(data) > MAX_FILE_BYTES:
+        raise ApiError(413, "FILE_TOO_LARGE", "文件超过 200 MB 上限")
+    try:
+        out_bytes, meta = repair_pdf_bytes(data)
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={
+                "X-Repair-Pages": str(meta["pageCount"]),
+                "X-Repair-Verified-Pages": str(meta["verifiedPages"]),
+                "X-Orig-Size": str(meta["origSize"]),
+                "X-New-Size": str(meta["newSize"]),
+            },
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        code, _, detail = msg.partition(":")
+        raise ApiError(400, code or "REPAIR_FAILED", detail or msg) from exc
+    except Exception as exc:
+        raise ApiError(400, "REPAIR_FAILED", f"修复失败：{exc}") from exc
+
+
+@app.post("/v1/pdf/crop", dependencies=[Depends(verify_token)])
+async def crop_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form(...),
+) -> Response:
+    try:
+        opts = json.loads(payload)
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON：{exc}") from exc
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        cropped = crop_pdf_doc(
+            doc,
+            top=float(opts.get("top", 0)),
+            right=float(opts.get("right", 0)),
+            bottom=float(opts.get("bottom", 0)),
+            left=float(opts.get("left", 0)),
+            pages=opts.get("pages", "all"),
+        )
+        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={"X-Cropped-Pages": str(cropped)},
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        code, _, detail = msg.partition(":")
+        raise ApiError(400, code or "INVALID_CROP", detail or msg) from exc
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/compare", dependencies=[Depends(verify_token)])
+async def compare_endpoint(
+    fileA: UploadFile = File(...),
+    fileB: UploadFile = File(...),
+) -> JSONResponse:
+    data_a = await fileA.read()
+    data_b = await fileB.read()
+    doc_a = _open_pdf_checked(data_a)
+    doc_b = _open_pdf_checked(data_b)
+    try:
+        return JSONResponse(content=compare_pdf_docs(doc_a, doc_b))
+    finally:
+        doc_a.close()
+        doc_b.close()
+
+
+@app.post("/v1/pdf/to-xlsx", dependencies=[Depends(verify_token)])
+async def to_xlsx_endpoint(file: UploadFile = File(...)) -> Response:
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        out_bytes, meta = pdf_to_xlsx_bytes(doc)
+        return Response(
+            content=out_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "X-Tables-Found": str(meta["tablesFound"]),
+                "X-Pages-Processed": str(meta["pages"]),
+            },
+        )
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/to-pptx", dependencies=[Depends(verify_token)])
+async def to_pptx_endpoint(
+    file: UploadFile = File(...),
+    dpi: int = Form(default=150),
+) -> Response:
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        out_bytes, meta = pdf_to_pptx_bytes(doc, dpi=dpi)
+        return Response(
+            content=out_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            headers={"X-Pages-Processed": str(meta["pages"])},
+        )
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/summarize", dependencies=[Depends(verify_token)])
+async def summarize_endpoint(
+    file: UploadFile = File(...),
+    maxSentences: int = Form(default=8),
+    maxKeywords: int = Form(default=12),
+) -> JSONResponse:
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        return JSONResponse(
+            content=summarize_pdf_doc(doc, max_sentences=maxSentences, max_keywords=maxKeywords)
+        )
+    finally:
+        doc.close()
+
+
+def _start_parent_watchdog(parent_pid: int) -> None:
+    """监控 Electron 父进程存活：即使主进程被任务管理器强杀，Sidecar 也在 2s 内自动退出，杜绝孤儿进程（TD-008）。"""
+    if parent_pid <= 0:
+        return
+    try:
+        import psutil
+    except Exception:
+        return
+
+    def _watch() -> None:
+        while True:
+            time.sleep(2.0)
+            try:
+                if not psutil.pid_exists(parent_pid):
+                    if _server is not None:
+                        _server.should_exit = True
+                        time.sleep(0.5)
+                    os._exit(0)
+            except Exception:
+                os._exit(0)
+
+    threading.Thread(target=_watch, daemon=True, name="parent-watchdog").start()
+
+
 def main() -> None:
     global _server
     parser = argparse.ArgumentParser(description="UES-PDF-WIN Python Sidecar")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--parent-pid", type=int, default=0)
     args = parser.parse_args()
+
+    if args.parent_pid:
+        _start_parent_watchdog(args.parent_pid)
 
     config = uvicorn.Config(
         app,

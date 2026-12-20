@@ -1,0 +1,43 @@
+appId: com.uespdf.win
+productName: PDF编辑器
+copyright: Copyright © 2026 UES-PDF-WIN
+
+directories:
+  buildResources: build
+  output: dist
+
+files:
+  - out/**/*
+  - package.json
+  - '!**/*.map'
+  - '!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}'
+
+# Python Sidecar（外置到 resources/pdf-engine，排除 .venv 与 __pycache__ 以避免安装包臃肿）
+extraResources:
+  - from: services/pdf-engine
+    to: pdf-engine
+    filter:
+      - '*.py'
+      - 'requirements*.txt'
+      - '!**/.venv/**'
+      - '!**/__pycache__/**'
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: '${productName}-${version}-${arch}.${ext}'
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: PDF编辑器
+
+portable:
+  artifactName: '${productName}-${version}-便携版.${ext}'

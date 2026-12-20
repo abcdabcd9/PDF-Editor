@@ -26,24 +26,47 @@ import Dialogs, { type DialogResult, type DialogState } from './components/Dialo
 import InspectorPanel, { type LastEditInfo } from './components/InspectorPanel'
 import EditDialogs, { type EditDialogState } from './components/EditDialogs'
 import P3Dialogs, { type P3DialogState } from './components/P3Dialogs'
+import HomeHub, { type HubToolId } from './components/HomeHub'
+import StandaloneToolModal from './components/StandaloneToolModal'
 import type { EditTool } from './components/TextOverlay'
 import {
+  CompressIcon,
+  CopyIcon,
   CursorIcon,
+  ExtractIcon,
+  FileCodeIcon,
+  FileDocIcon,
+  FileInputIcon,
+  FileOverwriteIcon,
+  FilePlusIcon,
+  FileTextIcon,
   FolderOpenIcon,
+  GlobeIcon,
   HandIcon,
   HeaderFooterIcon,
   HighlightIcon,
+  HomeIcon,
+  ImageExportIcon,
   ImageIcon,
+  InfoIcon,
+  LockIcon,
+  MergeIcon,
   NoteIcon,
   PenIcon,
+  RedactIcon,
   RedoIcon,
+  Rotate180Icon,
   RotateLeftIcon,
   RotateRightIcon,
   SaveIcon,
+  ScanTextIcon,
   SearchIcon,
   ShiftLinesIcon,
   SidebarIcon,
+  SparklesIcon,
+  SplitIcon,
   TextIcon,
+  TrashIcon,
   UndoIcon,
   WatermarkIcon,
   ZoomInIcon,
@@ -64,7 +87,26 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3]
 type Notice = { text: string; kind: 'info' | 'error' } | null
 
 export default function App() {
-  const [mode, setMode] = useState<WorkMode>('页面')
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('ues-pdf:theme') === 'dark' ? 'dark' : 'light'
+    } catch {
+      return 'light'
+    }
+  })
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try {
+      localStorage.setItem('ues-pdf:theme', theme)
+    } catch {
+      /* ignore */
+    }
+  }, [theme])
+  const toggleTheme = (): void => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+
+  const [view, setView] = useState<'home' | 'editor'>('home')
+  const [activeHubTool, setActiveHubTool] = useState<HubToolId | null>(null)
+  const [mode, setMode] = useState<WorkMode>('编辑')
   const [sidecar, setSidecar] = useState<SidecarStatus | null>(null)
   const [state, dispatch] = useReducer(reducer, initialState)
   const [notice, setNotice] = useState<Notice>(null)
@@ -78,6 +120,7 @@ export default function App() {
   const [showSidebar, setShowSidebar] = useState(true)
   const [showInspector, setShowInspector] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(150)
+  const [inspectorWidth, setInspectorWidth] = useState(304)
   const [parseCache, setParseCache] = useState<Record<string, ParseTextResult>>({})
   const [parseLoading, setParseLoading] = useState(false)
   const [parseError, setParseError] = useState<string | null>(null)
@@ -325,6 +368,21 @@ export default function App() {
     const startW = sidebarWidth
     const onMove = (ev: MouseEvent): void => {
       setSidebarWidth(Math.max(100, Math.min(360, startW + (ev.clientX - startX))))
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
+  const startResizeInspector = (e: React.MouseEvent): void => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = inspectorWidth
+    const onMove = (ev: MouseEvent): void => {
+      setInspectorWidth(Math.max(256, Math.min(480, startW - (ev.clientX - startX))))
     }
     const onUp = (): void => {
       window.removeEventListener('mousemove', onMove)
@@ -862,6 +920,91 @@ export default function App() {
     if (needSel()) void runOp('旋转', { type: 'rotate', pages: selected, angle }, { selectAfter: selected })
   }
 
+  const handleSelectHubTool = async (toolId: HubToolId): Promise<void> => {
+    if (toolId === 'edit-pdf') {
+      const r = await window.api.openPdfDialog()
+      if (r.ok && r.data.length > 0) {
+        for (const f of r.data) {
+          dispatch({ type: 'open', tab: makeTab(f.name, f.path, f.bytes, true) })
+        }
+        setMode('编辑')
+        setView('editor')
+        void refreshRecent()
+      }
+      return
+    }
+    if (toolId === 'reorder-pages') {
+      const r = await window.api.openPdfDialog()
+      if (r.ok && r.data.length > 0) {
+        const f = r.data[0]
+        dispatch({ type: 'open', tab: makeTab(f.name, f.path, f.bytes, true) })
+        setMode('页面')
+        setView('editor')
+        void refreshRecent()
+      }
+      return
+    }
+    if (toolId === 'redact') {
+      const r = await window.api.openPdfDialog()
+      if (r.ok && r.data.length > 0) {
+        const f = r.data[0]
+        dispatch({ type: 'open', tab: makeTab(f.name, f.path, f.bytes, true) })
+        setMode('OCR与脱敏')
+        setRedactMode(true)
+        setView('editor')
+        void refreshRecent()
+      }
+      return
+    }
+    if (toolId === 'forms' || toolId === 'translate') {
+      info('该功能已规划在第二批（离线模型 / 表单读写），敬请期待')
+      return
+    }
+    setActiveHubTool(toolId)
+  }
+
+  if (view === 'home') {
+    return (
+      <div className="app">
+        <HomeHub
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          recent={recent}
+          openTabCount={state.tabs.length}
+          sidecar={sidecar}
+          loStatus={loStatus}
+          onOpenEditor={() => void handleSelectHubTool('edit-pdf')}
+          onBackToEditor={() => setView('editor')}
+          onOpenRecent={(p) => {
+            void openPath(p).then(() => setView('editor'))
+          }}
+          onClearRecent={() => void window.api.recentClear().then(() => setRecent([]))}
+          onDropFiles={(paths) => {
+            void (async () => {
+              for (const p of paths) await openPath(p)
+              setView('editor')
+            })()
+          }}
+          onSelectTool={(id) => void handleSelectHubTool(id)}
+        />
+        {activeHubTool && (
+          <StandaloneToolModal
+            toolId={activeHubTool}
+            sidecar={sidecar}
+            loStatus={loStatus}
+            onClose={() => setActiveHubTool(null)}
+            onOpenInEditor={(f) => {
+              dispatch({ type: 'open', tab: makeTab(f.name, null, f.bytes, false) })
+              setMode('编辑')
+              setView('editor')
+              info(`已在编辑器中打开：${f.name}`)
+            }}
+          />
+        )}
+      </div>
+    )
+  }
+
   return (
     <div
       className="app"
@@ -877,6 +1020,14 @@ export default function App() {
       onDrop={onDrop}
     >
       <header className="tabs" role="tablist">
+        <button
+          className="tab tab-home"
+          onClick={() => setView('home')}
+          title="返回工具中心首页（已打开的文档会保留）"
+        >
+          <HomeIcon size={14} />
+          <span>首页</span>
+        </button>
         {WORK_MODES.map((m) => (
           <button
             key={m}
@@ -915,7 +1066,7 @@ export default function App() {
           </div>
         ))}
         <button className="doc-tab-new" onClick={openDialog} title="打开 PDF（Ctrl+O）">
-          ＋
+          <ZoomInIcon size={14} />
         </button>
       </div>
 
@@ -968,15 +1119,18 @@ export default function App() {
                 </option>
               ))}
             </select>
-            <button onClick={saveCopy} disabled={disabled || !hasDoc} title="另存为副本（Ctrl+Shift+S）">
-              另存为副本
+            <button className="icon-btn" onClick={saveCopy} disabled={disabled || !hasDoc} title="另存为副本（Ctrl+Shift+S）">
+              <CopyIcon />
+              <span>另存为副本</span>
             </button>
             <button
+              className="icon-btn"
               onClick={overwriteOriginal}
               disabled={disabled || !hasDoc || !tab?.path}
               title="覆盖原文件（需二次确认）"
             >
-              覆盖原文件…
+              <FileOverwriteIcon />
+              <span>覆盖原文件…</span>
             </button>
           </div>
 
@@ -1021,7 +1175,19 @@ export default function App() {
             >
               <ZoomOutIcon />
             </button>
-            <span className="zoom">{Math.round(scale * 100)}%</span>
+            <select
+              className="zoom-select"
+              value={String(scale)}
+              disabled={!hasDoc}
+              onChange={(e) => setScale(Number(e.target.value))}
+              title="选择缩放比例"
+            >
+              {ZOOMS.map((z) => (
+                <option key={z} value={String(z)}>
+                  {Math.round(z * 100)}%
+                </option>
+              ))}
+            </select>
             <button
               className="icon-only"
               onClick={() => setScale(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(scale) + 1)] ?? 1)}
@@ -1086,17 +1252,21 @@ export default function App() {
             )}
             {mode === '页面' && (
               <>
-                <button onClick={doMerge} disabled={disabled || !hasDoc}>
-                  合并…
+                <button className="icon-btn" onClick={doMerge} disabled={disabled || !hasDoc}>
+                  <MergeIcon />
+                  <span>合并…</span>
                 </button>
-                <button onClick={() => setDialog({ kind: 'split' })} disabled={disabled || !hasDoc}>
-                  拆分…
+                <button className="icon-btn" onClick={() => setDialog({ kind: 'split' })} disabled={disabled || !hasDoc}>
+                  <SplitIcon />
+                  <span>拆分…</span>
                 </button>
                 <button
+                  className="icon-btn"
                   onClick={() => needSel() && void runOp('删除页面', { type: 'delete', pages: selected })}
                   disabled={disabled || !hasDoc}
                 >
-                  删除
+                  <TrashIcon />
+                  <span>删除</span>
                 </button>
                 <span className="sub-divider" />
                 <button className="icon-btn" onClick={() => rotate(-90)} disabled={disabled || !hasDoc}>
@@ -1107,59 +1277,74 @@ export default function App() {
                   <RotateRightIcon />
                   <span>右转</span>
                 </button>
-                <button onClick={() => rotate(180)} disabled={disabled || !hasDoc}>
-                  180°
+                <button className="icon-btn" onClick={() => rotate(180)} disabled={disabled || !hasDoc}>
+                  <Rotate180Icon />
+                  <span>180°</span>
                 </button>
                 <span className="sub-divider" />
-                <button onClick={() => setDialog({ kind: 'pages', title: '提取页面' })} disabled={disabled || !hasDoc}>
-                  提取…
+                <button className="icon-btn" onClick={() => setDialog({ kind: 'pages', title: '提取页面' })} disabled={disabled || !hasDoc}>
+                  <ExtractIcon />
+                  <span>提取…</span>
                 </button>
-                <button onClick={() => setDialog({ kind: 'blank' })} disabled={disabled || !hasDoc}>
-                  插入空白页…
+                <button className="icon-btn" onClick={() => setDialog({ kind: 'blank' })} disabled={disabled || !hasDoc}>
+                  <FilePlusIcon />
+                  <span>插入空白页…</span>
                 </button>
               </>
             )}
             {mode === '转换' && (
               <>
-                <button onClick={doImagesToPdf} disabled={disabled}>
-                  图片转 PDF…
+                <button className="icon-btn" onClick={doImagesToPdf} disabled={disabled}>
+                  <ImageIcon />
+                  <span>图片转 PDF…</span>
                 </button>
-                <button onClick={() => setDialog({ kind: 'images' })} disabled={disabled || !hasDoc}>
-                  导出为图片…
+                <button className="icon-btn" onClick={() => setDialog({ kind: 'images' })} disabled={disabled || !hasDoc}>
+                  <ImageExportIcon />
+                  <span>导出为图片…</span>
                 </button>
                 <span className="sub-divider" />
                 <button
+                  className="icon-btn"
                   onClick={() => void handleExportText('txt')}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
                 >
-                  导出 TXT…
+                  <FileTextIcon />
+                  <span>导出 TXT…</span>
                 </button>
                 <button
+                  className="icon-btn"
                   onClick={() => void handleExportText('md')}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
                 >
-                  导出 Markdown…
+                  <FileCodeIcon />
+                  <span>导出 Markdown…</span>
                 </button>
                 <button
+                  className="icon-btn"
                   onClick={() => void handleExportText('html')}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
                 >
-                  导出 HTML…
+                  <GlobeIcon />
+                  <span>导出 HTML…</span>
                 </button>
                 <span className="sub-divider" />
                 <button
+                  className="icon-btn"
                   onClick={() => void handleOfficeToPdf()}
                   disabled={disabled || !loStatus?.available}
                   title={loStatus?.installHint}
                 >
-                  Office/MD 转 PDF…
+                  <FileInputIcon />
+                  <span>Office/MD 转 PDF…</span>
                 </button>
                 <button
+                  className="icon-btn"
                   onClick={() => void handlePdfToDocx()}
                   disabled={disabled || !hasDoc || !loStatus?.available}
                   title={loStatus?.installHint}
                 >
-                  PDF 转 Word…
+                  <FileDocIcon />
+                  <span>PDF 转 Word…</span>
                 </button>
                 {loStatus && !loStatus.available && (
                   <span className="muted" style={{ fontSize: 11, marginLeft: 4 }} title={loStatus.installHint}>
@@ -1171,26 +1356,30 @@ export default function App() {
             {mode === 'OCR与脱敏' && (
               <>
                 <button
-                  className="primary"
+                  className="icon-btn primary"
                   onClick={() => setP3Dialog({ kind: 'ocr' })}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running' || !sidecar?.ocrAvailable}
                   title={sidecar?.ocrAvailable ? '离线 RapidOCR 识别扫描件' : '未检测到 RapidOCR'}
                 >
-                  本地 OCR 识别…
+                  <ScanTextIcon />
+                  <span>本地 OCR 识别…</span>
                 </button>
                 <button
+                  className="icon-btn"
                   onClick={() => setP3Dialog({ kind: 'preprocess' })}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running' || !sidecar?.cv2Available}
                 >
-                  纠偏/去阴影/去水印…
+                  <SparklesIcon />
+                  <span>纠偏/去阴影/去水印…</span>
                 </button>
                 <span className="sub-divider" />
                 <button
-                  className={redactMode ? 'active-tool' : ''}
+                  className={'icon-btn' + (redactMode ? ' active-tool' : '')}
                   onClick={() => setRedactMode((v) => !v)}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
                 >
-                  {redactMode ? '涂黑脱敏（拖拽框选，点击退出）' : '涂黑脱敏'}
+                  <RedactIcon />
+                  <span>{redactMode ? '涂黑脱敏（拖拽框选，点击退出）' : '涂黑脱敏'}</span>
                 </button>
                 {redactMode && (
                   <span className="muted" style={{ fontSize: 11, marginLeft: 4 }}>
@@ -1202,22 +1391,28 @@ export default function App() {
             {mode === '安全与导出' && (
               <>
                 <button
+                  className="icon-btn"
                   onClick={() => setP3Dialog({ kind: 'security' })}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
                 >
-                  加密/解密与权限…
+                  <LockIcon />
+                  <span>加密/解密与权限…</span>
                 </button>
                 <button
+                  className="icon-btn"
                   onClick={() => setP3Dialog({ kind: 'compress' })}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
                 >
-                  体积压缩…
+                  <CompressIcon />
+                  <span>体积压缩…</span>
                 </button>
                 <button
+                  className="icon-btn"
                   onClick={() => void openMetadataDialog()}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
                 >
-                  元数据与隐藏信息…
+                  <InfoIcon />
+                  <span>元数据与隐藏信息…</span>
                 </button>
               </>
             )}
@@ -1302,9 +1497,17 @@ export default function App() {
               searchMatches={searchMatches}
               activeMatchIndex={activeMatchIdx}
             />
+            {mode === '编辑' && showInspector && (
+              <div
+                className="sidebar-resizer"
+                onMouseDown={startResizeInspector}
+                title="拖拽调整属性栏宽度"
+              />
+            )}
             {mode === '编辑' && (
               <div
                 className={'inspector-wrap' + (showInspector ? '' : ' collapsed')}
+                style={{ width: showInspector ? inspectorWidth : 0 }}
                 aria-hidden={!showInspector}
               >
                 <InspectorPanel
@@ -1410,7 +1613,75 @@ export default function App() {
           {busy ? `⏳ ${busy}…` : (notice?.text ?? '就绪')}
         </span>
         <span className="status-right">
-          {hasDoc ? `第 ${page + 1}/${pageCount} 页 · 已选 ${selected.length} 页 · ` : ''}
+          {hasDoc ? (
+            <span className="page-jump">
+              第
+              <span className="page-jump-box">
+                <input
+                  type="number"
+                  min={1}
+                  max={pageCount}
+                  value={page + 1}
+                  aria-label="跳转页码"
+                  onChange={(e) => {
+                    const n = Number(e.target.value)
+                    if (Number.isInteger(n) && n >= 1 && n <= pageCount) {
+                      setPage(n - 1)
+                      jumpTo(n - 1)
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault()
+                      if (page > 0) {
+                        setPage(page - 1)
+                        jumpTo(page - 1)
+                      }
+                    } else if (e.key === 'ArrowDown') {
+                      e.preventDefault()
+                      if (page < pageCount - 1) {
+                        setPage(page + 1)
+                        jumpTo(page + 1)
+                      }
+                    }
+                  }}
+                />
+                <span className="page-jump-arrows">
+                  <button
+                    type="button"
+                    className="page-jump-btn"
+                    title="上一页"
+                    aria-label="上一页"
+                    disabled={page <= 0}
+                    onClick={() => {
+                      if (page > 0) {
+                        setPage(page - 1)
+                        jumpTo(page - 1)
+                      }
+                    }}
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    className="page-jump-btn"
+                    title="下一页"
+                    aria-label="下一页"
+                    disabled={page >= pageCount - 1}
+                    onClick={() => {
+                      if (page < pageCount - 1) {
+                        setPage(page + 1)
+                        jumpTo(page + 1)
+                      }
+                    }}
+                  >
+                    ▼
+                  </button>
+                </span>
+              </span>
+              /{pageCount} 页 · 已选 {selected.length} 页 ·
+            </span>
+          ) : null}
           <span
             className="status-sidecar"
             title={

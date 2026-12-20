@@ -31,9 +31,22 @@ const api: PdfWorkstationApi = {
   exportText: (bytes, fmt, suggestedName) =>
     ipcRenderer.invoke(C.sidecarExportText, bytes, fmt, suggestedName),
   getLibreOfficeStatus: () => ipcRenderer.invoke(C.convertStatus),
-  convertOfficeToPdf: () => ipcRenderer.invoke(C.convertToPdf),
+  convertOfficeToPdf: (extensions) => ipcRenderer.invoke(C.convertToPdf, extensions),
   convertPdfToDocx: (bytes, suggestedName) =>
     ipcRenderer.invoke(C.convertFromPdf, bytes, suggestedName),
+  convertPdfToPdfA: (bytes, suggestedName) =>
+    ipcRenderer.invoke(C.convertToPdfA, bytes, suggestedName),
+  repairPdf: (bytes) => ipcRenderer.invoke(C.sidecarRepair, bytes),
+  cropPdf: (bytes, opts) => ipcRenderer.invoke(C.sidecarCrop, bytes, opts),
+  comparePdfs: (bytesA, bytesB) => ipcRenderer.invoke(C.sidecarCompare, bytesA, bytesB),
+  convertPdfToXlsx: (bytes, suggestedName) =>
+    ipcRenderer.invoke(C.sidecarToXlsx, bytes, suggestedName),
+  convertPdfToPptx: (bytes, suggestedName, dpi) =>
+    ipcRenderer.invoke(C.sidecarToPptx, bytes, suggestedName, dpi),
+  summarizePdf: (bytes, maxSentences, maxKeywords) =>
+    ipcRenderer.invoke(C.sidecarSummarize, bytes, maxSentences, maxKeywords),
+  saveTextFile: (content, suggestedName, ext) =>
+    ipcRenderer.invoke(C.fileSaveText, content, suggestedName, ext),
 
   getPathForFile: (file) => webUtils.getPathForFile(file),
   openPdfDialog: () => ipcRenderer.invoke(C.fileOpenDialog),

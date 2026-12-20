@@ -236,10 +236,10 @@ function SingleSpanEditor({
         }}
       >
         <div className="field-label">新文本（留空可擦除）</div>
-        <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} />
-        <div className="field-row">
-          <label>
-            字号
+        <textarea className="span-textarea" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="span-style-card">
+          <div className="span-style-row">
+            <span className="span-style-label">字号</span>
             <input
               type="number"
               step="any"
@@ -247,11 +247,12 @@ function SingleSpanEditor({
               max={200}
               value={size}
               onChange={(e) => setSize(Number(e.target.value))}
-              style={{ width: 68 }}
+              className="span-size-input"
             />
-          </label>
-          <label>
-            颜色
+            <span className="muted" style={{ fontSize: 11 }}>pt</span>
+          </div>
+          <div className="span-style-row span-color-line">
+            <span className="span-style-label">颜色</span>
             <ColorPicker
               value={color}
               recentColors={recentColors}
@@ -260,7 +261,7 @@ function SingleSpanEditor({
                 onUseColor(c)
               }}
             />
-          </label>
+          </div>
         </div>
         {(fonts.length > 0 || docFonts.length > 0) && (
           <FontPicker

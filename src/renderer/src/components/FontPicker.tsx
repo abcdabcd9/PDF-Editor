@@ -58,10 +58,9 @@ export default function FontPicker({
       </div>
 
       {usableDocFonts.length > 0 && (
-        <div className="doc-font-chips">
-          <span className="muted" style={{ fontSize: 11 }}>
-            本文件：
-          </span>
+        <div className="doc-font-group">
+          <div className="doc-font-label">本文件使用</div>
+          <div className="doc-font-chips">
           <button
             type="button"
             className={'font-chip' + (!value ? ' active' : '')}
@@ -82,6 +81,7 @@ export default function FontPicker({
               <span className="chip-meta">({f.pageCount}页)</span>
             </button>
           ))}
+          </div>
         </div>
       )}
 

@@ -24,6 +24,15 @@ export const IpcChannels = {
   convertStatus: 'convert:status',
   convertToPdf: 'convert:toPdf',
   convertFromPdf: 'convert:fromPdf',
+  // Hub 扩展
+  sidecarRepair: 'sidecar:repair',
+  sidecarCrop: 'sidecar:crop',
+  sidecarCompare: 'sidecar:compare',
+  sidecarToXlsx: 'sidecar:toXlsx',
+  sidecarToPptx: 'sidecar:toPptx',
+  sidecarSummarize: 'sidecar:summarize',
+  convertToPdfA: 'convert:toPdfA',
+  fileSaveText: 'file:saveText',
   // P1
   fileOpenDialog: 'file:openDialog',
   fileRead: 'file:read',
@@ -328,6 +337,40 @@ export interface RawImageFile {
 
 export type ExportImageFormat = 'png' | 'jpeg' | 'webp'
 
+export interface RepairResult {
+  bytes: Uint8Array
+  pageCount: number
+  verifiedPages: number
+  origSize: number
+  newSize: number
+}
+
+export interface CropOptions {
+  top: number
+  right: number
+  bottom: number
+  left: number
+  pages: number[] | 'all'
+}
+
+export interface CompareResult {
+  pagesA: number
+  pagesB: number
+  changedPages: number
+  totalAdded: number
+  totalRemoved: number
+  diffs: { page: number; added: number; removed: number; diff: string }[]
+  htmlReport: string
+}
+
+export interface SummarizeResult {
+  pageCount: number
+  charCount: number
+  keywords: string[]
+  sentences: string[]
+  markdown: string
+}
+
 export interface PdfWorkstationApi {
   ping(): Promise<'pong'>
   getVersion(): Promise<string>
@@ -366,8 +409,17 @@ export interface PdfWorkstationApi {
     suggestedName: string
   ): Promise<Result<{ path: string } | null>>
   getLibreOfficeStatus(): Promise<LibreOfficeStatus>
-  convertOfficeToPdf(): Promise<Result<OpenedFile | null>>
+  convertOfficeToPdf(extensions?: string[]): Promise<Result<OpenedFile | null>>
   convertPdfToDocx(bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string } | null>>
+  convertPdfToPdfA(bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string } | null>>
+  // Hub 扩展
+  repairPdf(bytes: Uint8Array): Promise<Result<RepairResult>>
+  cropPdf(bytes: Uint8Array, opts: CropOptions): Promise<Result<Uint8Array>>
+  comparePdfs(bytesA: Uint8Array, bytesB: Uint8Array): Promise<Result<CompareResult>>
+  convertPdfToXlsx(bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string; tablesFound: number } | null>>
+  convertPdfToPptx(bytes: Uint8Array, suggestedName: string, dpi?: number): Promise<Result<{ path: string } | null>>
+  summarizePdf(bytes: Uint8Array, maxSentences?: number, maxKeywords?: number): Promise<Result<SummarizeResult>>
+  saveTextFile(content: string, suggestedName: string, ext: 'md' | 'txt' | 'html'): Promise<Result<{ path: string } | null>>
 
   /** 从拖拽的 File 对象获取磁盘路径 */
   getPathForFile(file: File): string

@@ -1,5 +1,14 @@
 export const HISTORY_LIMIT = 30
 
+/** 根据单份 PDF 体积动态限制撤销历史上限，降低大文件内存峰值（TD-001） */
+export function historyLimitForSize(byteLength: number): number {
+  const mb = byteLength / (1024 * 1024)
+  if (mb >= 50) return 4
+  if (mb >= 20) return 8
+  if (mb >= 5) return 15
+  return HISTORY_LIMIT
+}
+
 export interface DocTab {
   id: string
   name: string
@@ -77,8 +86,9 @@ export function reducer(s: State, a: Action): State {
       return patch(s, a.id, (t) => {
         let history = [...t.history.slice(0, t.index + 1), a.bytes]
         let savedIndex = t.savedIndex > t.index ? -1 : t.savedIndex // 被截断的已保存点作废
-        if (history.length > HISTORY_LIMIT) {
-          const drop = history.length - HISTORY_LIMIT
+        const limit = historyLimitForSize(a.bytes.byteLength)
+        if (history.length > limit) {
+          const drop = history.length - limit
           history = history.slice(drop)
           savedIndex = savedIndex - drop >= 0 ? savedIndex - drop : -1
         }

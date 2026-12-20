@@ -3,7 +3,7 @@
 - 项目：UES-PDF-WIN
 - 治理基线：UES V0.1（见 `00-Governance/ENGINEERING_STANDARD.md`，架构草案）
 - 阶段详情：`06-Execution/PHASE_PLAN.md`
-- 更新日期：2026-12-19
+- 更新日期：2026-12-20
 
 ## 阶段总览（项目阶段 P0–P4，非规范优先级）
 
@@ -13,7 +13,7 @@
 | P1 | MVP 骨架与页面级基础（PDF.js 预览、pdf-lib 页面操作、撤销/重做、无损导出） | L1/L2 | G2–G3 | ACCEPTED |
 | P2 | 原位编辑与字体兜底（Python Sidecar + PyMuPDF，策略 A/B，元素级编辑） | L3 | G4–G5 | ACCEPTED |
 | P3 | OCR、Office 互转（LibreOffice）、加密/压缩/元数据 | L2/L3 | G5–G6 | ACCEPTED |
-| P4 | 压测、Windows 安装包、终版验收 | — | G6–G7 | NOT_STARTED |
+| P4 | 压测、Windows 安装包、终版验收、首页工具中心与 UI 焕新 | L2 | G6–G7 | ACCEPTED |
 
 ## 说明
 
@@ -26,3 +26,4 @@
 - **P2.1–P2.2（ACCEPTED，只读解析）**：于 2026-12-19 经负责人授权收口并提交 `feat(p2): add python sidecar lifecycle and vector text inspection`（`aa3571a`），H1–H10 全部实测通过，退出无残留 `python.exe`；强杀残留风险已登记 `TD-008`。
 - **P2.3–P2.5（ACCEPTED）**：于 2026-12-20 经负责人确认验收并统一提交 `feat(p2)`（`43f0e78`）；跨页连续框选已登记 `TD-009`。
 - **P3（ACCEPTED）**：于 2026-12-20 经负责人确认验收并提交 `feat(p3)`。已完成：`SIDECAR_CONTRACT.md` V0.3、离线 RapidOCR（97.58% 置信度）、扫描件预处理（纠偏/去阴影/去水印）、永久涂黑脱敏、本机安装 `LibreOffice 26.8.3.1`（`soffice.com` + `--infilter=writer_pdf_import` 为主、`pdf2docx 0.5.13` 兜底）、免依赖 `TXT/MD/HTML` 导出、AES-256 加密/解密与权限控制、体积压缩（97.2% 样本测试）、元数据读写/清空、跨页 `Ctrl/Shift` 累积选区与批量擦除（`TD-009 RESOLVED`）、跨页矢量条带流式顺延（保护右侧竖排边注、水平裁剪避开文字行、`split_y` 向下吸附）、移除非字体操作的冗余 `subset_fonts()` 扫描。嵌套 Form XObject 性能提示已登记 `TD-010`。
+- **P4（ACCEPTED）**：于 2026-12-20 完成最终收尾：原创 macOS Liquid Glass 风格首页（`HomeHub`，默认仅展示按本地使用频率自动排序的 6 个高频工具，支持深色/浅色模式，软件显示名更新为 `PDF编辑器`）、独立工具流弹窗（`StandaloneToolModal`，支持合并/图片排序队列与显眼下载条，Office/HTML 转 PDF 不强跳编辑器）、补齐修复/裁剪/比较/PDF 转 Excel·PPT·PDF/A/本地摘要/手写签名、Sidecar `--parent-pid` 看门狗（`TD-008 RESOLVED`）、动态撤销上限（`TD-001 SCHEDULED`）、`ErrorBoundary`、修复解密密码字段不一致 Bug、120 页压测（RSS `+4.2 MB`）、25/25 Sidecar+LibreOffice 端到端实测通过、配置 `electron-builder.yml`、归档 `BUILD_DEPLOYMENT.md` / `TESTING_STANDARD.md` / `ACCEPTANCE_REPORT.md`。
