@@ -47,7 +47,62 @@ export default function TextOverlay({
   const [draggingActive, setDraggingActive] = useState(false)
   const [inkPreview, setInkPreview] = useState<[number, number][]>([])
   const [hoverY, setHoverY] = useState<number | null>(null)
-  const [textHover, setTextHover] = useState<{ x: number; y: number } | null>(null)
+  const [textSnap, setTextSnap] = useState<{
+    x: number
+    y: number
+    guideY: number
+    snapped: boolean
+    label: string
+  } | null>(null)
+
+  const computeTextSnap = (rawX: number, rawY: number) => {
+    const px = rawX / scale
+    const py = rawY / scale
+    if (!parsed || parsed.spans.length === 0) {
+      return { x: rawX, y: rawY, guideY: rawY, snapped: false, label: '在此处插入文字' }
+    }
+    // 找垂直距离最近的文字行（28pt 内自动吸附）
+    let best: TextSpan | null = null
+    let bestDy = 28
+    for (const s of parsed.spans) {
+      if (!s.text.trim()) continue
+      const cy = (s.bbox[1] + s.bbox[3]) / 2
+      const dy = Math.abs(cy - py)
+      if (dy < bestDy) {
+        bestDy = dy
+        best = s
+      }
+    }
+    if (!best) {
+      return { x: rawX, y: rawY, guideY: rawY, snapped: false, label: '在此处插入文字' }
+    }
+    const [bx0, by0, bx1, by1] = best.bbox
+    const lineH = Math.max(8, by1 - by0)
+    // 如果光标接近该行右侧末尾 → 吸附到同行末尾；如果在行上方/下方 → 吸附到左对齐基线
+    let sx = bx0
+    let sy = by1 + 2
+    let label = `吸附至下方 · 与「${best.text.slice(0, 10)}」左对齐`
+    if (py < by0 + lineH * 0.3) {
+      sx = bx0
+      sy = Math.max(0, by0 - lineH - 2)
+      label = `吸附至上方 · 与「${best.text.slice(0, 10)}」左对齐`
+    } else if (px >= bx1 - 6) {
+      sx = bx1 + 4
+      sy = by0
+      label = `吸附至同行末尾`
+    } else if (Math.abs(px - bx0) < 36 && py >= by0 && py <= by1) {
+      sx = bx0
+      sy = by0
+      label = `吸附至行首`
+    }
+    return {
+      x: sx * scale,
+      y: sy * scale,
+      guideY: (py < by0 + lineH * 0.3 ? by0 : by1) * scale,
+      snapped: true,
+      label
+    }
+  }
 
   const getLocalPoint = (clientX: number, clientY: number): { x: number; y: number } => {
     const r = ref.current!.getBoundingClientRect()
@@ -173,7 +228,8 @@ export default function TextOverlay({
 
     if (tool === 'text') {
       e.preventDefault()
-      onPlaceText?.(pt.x / scale, pt.y / scale)
+      const snap = computeTextSnap(pt.x, pt.y)
+      onPlaceText?.(snap.x / scale, snap.y / scale)
       return
     }
     if (tool === 'note') {
@@ -216,7 +272,8 @@ export default function TextOverlay({
     if (tool === 'shift') {
       setHoverY(getLocalPoint(e.clientX, e.clientY).y)
     } else if (tool === 'text') {
-      setTextHover(getLocalPoint(e.clientX, e.clientY))
+      const pt = getLocalPoint(e.clientX, e.clientY)
+      setTextSnap(computeTextSnap(pt.x, pt.y))
     }
   }
 
@@ -228,21 +285,26 @@ export default function TextOverlay({
       onMouseMove={onMouseMove}
       onMouseLeave={() => {
         setHoverY(null)
-        setTextHover(null)
+        setTextSnap(null)
       }}
     >
-      {tool === 'text' && textHover && (
-        <div
-          className="text-ghost-box"
-          style={{
-            left: textHover.x,
-            top: textHover.y,
-            width: Math.max(110, 180 * scale),
-            height: Math.max(24, 28 * scale)
-          }}
-        >
-          <span>在此处插入文字</span>
-        </div>
+      {tool === 'text' && textSnap && (
+        <>
+          {textSnap.snapped && (
+            <div className="text-snap-guide" style={{ top: textSnap.guideY }} />
+          )}
+          <div
+            className={'text-ghost-box' + (textSnap.snapped ? ' is-snapped' : '')}
+            style={{
+              left: textSnap.x,
+              top: textSnap.y,
+              width: Math.max(120, 190 * scale),
+              height: Math.max(22, 24 * scale)
+            }}
+          >
+            <span>{textSnap.label}</span>
+          </div>
+        </>
       )}
       {tool === 'select' &&
         parsed?.spans.map((s) => {

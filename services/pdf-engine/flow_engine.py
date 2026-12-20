@@ -175,13 +175,34 @@ def extract_flow_ir(doc: pymupdf.Document, max_pages: int = 40) -> dict[str, Any
 
         raw_lines.sort(key=lambda r: (round(r["y0"], 1), r["x0"]))
 
-        # 将相邻行智能聚合成段落
-        para_groups: list[list[dict[str, Any]]] = []
+        # 先将同一水平基线（|y0 差| <= 3.5pt）的多列/表格单元格合并为同行，避免表格被拆散竖排
+        merged_rows: list[dict[str, Any]] = []
         for ln in raw_lines:
+            if merged_rows and abs(ln["y0"] - merged_rows[-1]["y0"]) <= 3.5:
+                prev_r = merged_rows[-1]
+                gap_x = ln["x0"] - prev_r["x1"]
+                if gap_x > 16.0:
+                    prev_r["text"] += "    " + ln["text"]
+                elif gap_x > 2.0:
+                    prev_r["text"] += " " + ln["text"]
+                else:
+                    prev_r["text"] += ln["text"]
+                prev_r["x1"] = max(prev_r["x1"], ln["x1"])
+                prev_r["y1"] = max(prev_r["y1"], ln["y1"])
+                prev_r["multiCol"] = True
+            else:
+                merged_rows.append({**ln, "multiCol": False})
+
+        # 将相邻行智能聚合成段落（多列/表格行保持独立不与正文合并）
+        para_groups: list[list[dict[str, Any]]] = []
+        for ln in merged_rows:
             if not para_groups:
                 para_groups.append([ln])
                 continue
             prev = para_groups[-1][-1]
+            if ln.get("multiCol") or prev.get("multiCol"):
+                para_groups.append([ln])
+                continue
             same_size = abs(ln["style"]["size"] - prev["style"]["size"]) <= 0.8
             same_bold = ln["style"]["bold"] == prev["style"]["bold"]
             gap = ln["y0"] - prev["y1"]

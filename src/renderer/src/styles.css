@@ -2570,6 +2570,16 @@ input:focus, select:focus, textarea:focus {
   padding: 2px;
   box-shadow: none;
 }
+.text-snap-guide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(0, 113, 227, 0.55);
+  border-top: 1px dashed rgba(0, 113, 227, 0.75);
+  pointer-events: none;
+  z-index: 5;
+}
 .text-ghost-box {
   position: absolute;
   pointer-events: none;
@@ -2582,7 +2592,12 @@ input:focus, select:focus, textarea:focus {
   color: var(--accent);
   font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
   z-index: 6;
+}
+.text-ghost-box.is-snapped {
+  background: rgba(0, 113, 227, 0.14);
+  box-shadow: 0 0 0 2px rgba(0, 113, 227, 0.18);
 }
 
 .flow-paper-input:focus {
