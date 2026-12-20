@@ -1,6 +1,6 @@
 {
   "name": "ues-pdf-win",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Windows 全功能 PDF 工作站（UES-PDF-WIN）",
   "private": true,
   "main": "./out/main/index.js",

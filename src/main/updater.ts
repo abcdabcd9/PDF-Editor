@@ -18,7 +18,7 @@ export function initUpdater(): void {
   if (initialized) return
   initialized = true
 
-  autoUpdater.autoDownload = false
+  autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
 
   autoUpdater.on('checking-for-update', () => {
@@ -28,7 +28,7 @@ export function initUpdater(): void {
     broadcast({
       state: 'available',
       version: info.version,
-      message: `发现新版本 v${info.version}`
+      message: `发现新版本 v${info.version}，正在后台下载…`
     })
   })
   autoUpdater.on('update-not-available', () => {
@@ -38,14 +38,14 @@ export function initUpdater(): void {
     broadcast({
       state: 'downloading',
       percent: Math.round(progress.percent),
-      message: `正在下载更新 ${Math.round(progress.percent)}%`
+      message: `后台下载更新 ${Math.round(progress.percent)}%`
     })
   })
   autoUpdater.on('update-downloaded', (info) => {
     broadcast({
       state: 'downloaded',
       version: info.version,
-      message: `新版本 v${info.version} 已下载，点击重启安装`
+      message: `新版本 v${info.version} 已下载，退出时自动升级（或点击立即重启安装）`
     })
   })
   autoUpdater.on('error', (err) => {
@@ -54,6 +54,15 @@ export function initUpdater(): void {
       message: `检查更新失败：${(err?.message || String(err)).slice(0, 120)}`
     })
   })
+
+  // 打包版启动 5 秒后静默检查一次更新（断网/失败静默忽略，不弹窗打扰）
+  if (app.isPackaged) {
+    setTimeout(() => {
+      void autoUpdater.checkForUpdates().catch(() => {
+        broadcast({ state: 'idle' })
+      })
+    }, 5_000)
+  }
 
   ipcMain.handle(IpcChannels.updaterCheck, async (): Promise<UpdateStatus> => {
     if (!app.isPackaged) {

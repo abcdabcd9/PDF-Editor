@@ -42,6 +42,7 @@ win:
   artifactName: '${productName}-安装包-${version}-${arch}.${ext}'
 
 nsis:
+  include: build/installer.nsh
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
   installerHeaderIcon: build/icon.ico
