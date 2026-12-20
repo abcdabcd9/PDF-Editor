@@ -7,6 +7,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import signal
 import threading
 import time
@@ -486,6 +487,20 @@ def _open_pdf_checked(data: bytes) -> pymupdf.Document:
     return doc
 
 
+def _has_oversized_font(doc: pymupdf.Document, threshold: int = 500_000) -> bool:
+    """快速检测 PDF 是否包含超大未子集化嵌入字体（<0.2ms）。"""
+    try:
+        for i in range(1, doc.xref_length()):
+            obj = doc.xref_object(i, compressed=False)
+            if "/Length1" in obj:
+                m = re.search(r"/Length1\s+(\d+)", obj)
+                if m and int(m.group(1)) > threshold:
+                    return True
+    except Exception:
+        pass
+    return False
+
+
 @app.post("/v1/pdf/edit-text", dependencies=[Depends(verify_token)])
 async def edit_text_endpoint(
     file: UploadFile = File(...),
@@ -500,8 +515,15 @@ async def edit_text_endpoint(
     doc = _open_pdf_checked(data)
     try:
         meta = edit_text_in_place(doc, req_data)
-        # 交互式原位编辑跳过全量 subset_fonts() 与 garbage=3，避免每次改字卡顿 3~4 秒
-        out_bytes = doc.tobytes(deflate=True)
+        # 若原文件较大（通常含未子集化的 5~10MB 巨型嵌入字体），首次自动子集化瘦身（如 4.5MB → 197KB），后续编辑直接走 6ms 极速路径
+        if len(data) > 1_000_000 and _has_oversized_font(doc):
+            try:
+                doc.subset_fonts()
+            except Exception:
+                pass
+            out_bytes = doc.tobytes(garbage=3, deflate=True)
+        else:
+            out_bytes = doc.tobytes(deflate=True)
         return Response(
             content=out_bytes,
             media_type="application/pdf",
@@ -536,8 +558,14 @@ async def add_element_endpoint(
     doc = _open_pdf_checked(data)
     try:
         add_element(doc, req_data, img_bytes)
-        # 交互式插入/移位/水印跳过全量 subset_fonts() 与 garbage=3，显著提升响应速度
-        out_bytes = doc.tobytes(deflate=True)
+        if len(data) > 1_000_000 and _has_oversized_font(doc):
+            try:
+                doc.subset_fonts()
+            except Exception:
+                pass
+            out_bytes = doc.tobytes(garbage=3, deflate=True)
+        else:
+            out_bytes = doc.tobytes(deflate=True)
         return Response(
             content=out_bytes,
             media_type="application/pdf",
