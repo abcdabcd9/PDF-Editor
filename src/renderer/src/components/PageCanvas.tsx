@@ -34,7 +34,7 @@ export default function PageCanvas({
     const el = wrapRef.current
     if (!el) return
     const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), {
-      rootMargin: '600px 0px'
+      rootMargin: '200px 0px'
     })
     io.observe(el)
     return () => io.disconnect()
@@ -59,10 +59,10 @@ export default function PageCanvas({
       const s = fitWidth ? fitWidth / base.width : (scale ?? 1)
       const viewport = page.getViewport({ scale: s })
       const dpr = window.devicePixelRatio || 1
-      // 使用适度超采样（最低 1.5×），避免低缩放下发糊（雾化），同时防止过采样导致缩小时文字过于锐利/锯齿
-      const desiredRatio = fitWidth ? Math.max(dpr, 2) : Math.max(dpr, 1.5)
-      const maxRatio = 4096 / Math.max(viewport.width, viewport.height, 1)
-      const pixelRatio = Math.max(1, Math.min(desiredRatio, 2.5, maxRatio))
+      // 缩略图使用 1× 即可显著减少大矢量 PDF 的重复光栅化开销；正文按屏幕 DPR 封顶 1.5× 保持清晰与流畅
+      const desiredRatio = fitWidth ? 1 : Math.min(dpr, 1.5)
+      const maxRatio = 3072 / Math.max(viewport.width, viewport.height, 1)
+      const pixelRatio = Math.max(1, Math.min(desiredRatio, maxRatio))
       const canvas = canvasRef.current
       if (!canvas) return
       canvas.width = Math.floor(viewport.width * pixelRatio)
