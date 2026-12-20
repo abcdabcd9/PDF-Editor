@@ -45,6 +45,8 @@ const api: PdfWorkstationApi = {
     ipcRenderer.invoke(C.sidecarToPptx, bytes, suggestedName, dpi),
   summarizePdf: (bytes, maxSentences, maxKeywords) =>
     ipcRenderer.invoke(C.sidecarSummarize, bytes, maxSentences, maxKeywords),
+  listFormFields: (bytes) => ipcRenderer.invoke(C.sidecarFormsList, bytes),
+  fillFormFields: (bytes, values) => ipcRenderer.invoke(C.sidecarFormsFill, bytes, values),
   saveTextFile: (content, suggestedName, ext) =>
     ipcRenderer.invoke(C.fileSaveText, content, suggestedName, ext),
 

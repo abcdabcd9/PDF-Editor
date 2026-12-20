@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type {
   CompareResult,
+  FormField,
   LibreOfficeStatus,
   OpenedFile,
   RawImageFile,
@@ -70,6 +71,7 @@ const TOOL_TITLES: Partial<Record<HubToolId, string>> = {
   'page-numbers': '添加页码',
   watermark: '添加水印',
   crop: '裁剪 PDF',
+  forms: 'PDF 表单填写（AcroForm）',
   unlock: 'PDF 解锁',
   encrypt: 'PDF 加密',
   sign: 'PDF 签名',
@@ -108,6 +110,8 @@ export default function StandaloneToolModal({
   const [resultFile, setResultFile] = useState<OpenedFile | null>(null)
   const [compareRes, setCompareRes] = useState<CompareResult | null>(null)
   const [summaryRes, setSummaryRes] = useState<SummarizeResult | null>(null)
+  const [formFields, setFormFields] = useState<FormField[]>([])
+  const [formValues, setFormValues] = useState<Record<string, string | boolean>>({})
 
   // 通用参数
   const [pagesSpec, setPagesSpec] = useState('1-')
@@ -176,6 +180,22 @@ export default function StandaloneToolModal({
       const n = await loadPdfCount(f.bytes)
       setPageCountA(n)
       if (n > 0) setPagesSpec(`1-${n}`)
+      if (toolId === 'forms') {
+        const fr = await window.api.listFormFields(f.bytes)
+        if (!fr.ok) {
+          setErr(fr.error)
+          setFormFields([])
+          return
+        }
+        setFormFields(fr.data)
+        const initVals: Record<string, string | boolean> = {}
+        for (const fld of fr.data) {
+          if (fld.type.includes('check')) initVals[fld.name] = fld.value === 'true' || fld.value === 'Yes' || fld.value === 'On'
+          else initVals[fld.name] = fld.value
+        }
+        setFormValues(initVals)
+        if (fr.data.length === 0) setErr('该 PDF 未检测到可填写的 AcroForm 表单字段')
+      }
     } else {
       setFileB(f)
     }
@@ -554,6 +574,15 @@ export default function StandaloneToolModal({
         setDoneMsg(`比较完成：差异页 ${r.data.changedPages}，新增 ${r.data.totalAdded} 行，删除 ${r.data.totalRemoved} 行`)
         return
       }
+      if (toolId === 'forms') {
+        if (formFields.length === 0) throw new Error('该 PDF 没有可填写的表单字段')
+        const r = await window.api.fillFormFields(fileA.bytes, formValues)
+        if (!r.ok) throw new Error(r.error)
+        const outName = `${stem}_已填表.pdf`
+        setResultFile({ path: '', name: outName, bytes: r.data.bytes })
+        setDoneMsg(`已更新 ${r.data.updated} 个表单字段，请点击「下载 / 另存为…」保存`)
+        return
+      }
       if (toolId === 'summarize') {
         const r = await window.api.summarizePdf(fileA.bytes, 8, 12)
         if (!r.ok) throw new Error(r.error)
@@ -864,6 +893,46 @@ export default function StandaloneToolModal({
               <label className="field"><span>上 Y (pt)</span><input type="number" value={sigY} onChange={(e) => setSigY(Number(e.target.value) || 0)} /></label>
               <label className="field"><span>宽度 (pt)</span><input type="number" min={30} value={sigW} onChange={(e) => setSigW(Number(e.target.value) || 120)} /></label>
             </div>
+          </div>
+        )}
+
+        {toolId === 'forms' && formFields.length > 0 && (
+          <div className="tool-fields" style={{ maxHeight: 260, overflowY: 'auto', paddingRight: 4 }}>
+            {formFields.map((fld) => (
+              <div key={`${fld.page}-${fld.name}`} className="field">
+                <span>
+                  {fld.name} <span className="muted">（第 {fld.page} 页 · {fld.type}）</span>
+                </span>
+                {fld.type.includes('check') ? (
+                  <label className="field-check">
+                    <input
+                      type="checkbox"
+                      disabled={fld.readonly || busy}
+                      checked={Boolean(formValues[fld.name])}
+                      onChange={(e) => setFormValues((prev) => ({ ...prev, [fld.name]: e.target.checked }))}
+                    />
+                    勾选
+                  </label>
+                ) : fld.choices.length > 0 ? (
+                  <select
+                    disabled={fld.readonly || busy}
+                    value={String(formValues[fld.name] ?? '')}
+                    onChange={(e) => setFormValues((prev) => ({ ...prev, [fld.name]: e.target.value }))}
+                  >
+                    <option value="">（请选择）</option>
+                    {fld.choices.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    disabled={fld.readonly || busy}
+                    value={String(formValues[fld.name] ?? '')}
+                    onChange={(e) => setFormValues((prev) => ({ ...prev, [fld.name]: e.target.value }))}
+                  />
+                )}
+              </div>
+            ))}
           </div>
         )}
 

@@ -31,6 +31,8 @@ export const IpcChannels = {
   sidecarToXlsx: 'sidecar:toXlsx',
   sidecarToPptx: 'sidecar:toPptx',
   sidecarSummarize: 'sidecar:summarize',
+  sidecarFormsList: 'sidecar:formsList',
+  sidecarFormsFill: 'sidecar:formsFill',
   convertToPdfA: 'convert:toPdfA',
   fileSaveText: 'file:saveText',
   // P1
@@ -371,6 +373,15 @@ export interface SummarizeResult {
   markdown: string
 }
 
+export interface FormField {
+  name: string
+  type: string
+  value: string
+  page: number
+  choices: string[]
+  readonly: boolean
+}
+
 export interface PdfWorkstationApi {
   ping(): Promise<'pong'>
   getVersion(): Promise<string>
@@ -419,6 +430,8 @@ export interface PdfWorkstationApi {
   convertPdfToXlsx(bytes: Uint8Array, suggestedName: string): Promise<Result<{ path: string; tablesFound: number } | null>>
   convertPdfToPptx(bytes: Uint8Array, suggestedName: string, dpi?: number): Promise<Result<{ path: string } | null>>
   summarizePdf(bytes: Uint8Array, maxSentences?: number, maxKeywords?: number): Promise<Result<SummarizeResult>>
+  listFormFields(bytes: Uint8Array): Promise<Result<FormField[]>>
+  fillFormFields(bytes: Uint8Array, values: Record<string, string | boolean>): Promise<Result<{ bytes: Uint8Array; updated: number }>>
   saveTextFile(content: string, suggestedName: string, ext: 'md' | 'txt' | 'html'): Promise<Result<{ path: string } | null>>
 
   /** 从拖拽的 File 对象获取磁盘路径 */

@@ -42,6 +42,8 @@ from p3_ops import (
 from hub_ops import (
     compare_pdf_docs,
     crop_pdf_doc,
+    fill_form_fields,
+    list_form_fields,
     pdf_to_pptx_bytes,
     pdf_to_xlsx_bytes,
     repair_pdf_bytes,
@@ -545,7 +547,16 @@ async def add_element_endpoint(
                 doc.subset_fonts()
             except Exception:
                 pass
-        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        # TD-010：多次移位/插行后清理冗余内容流与未引用 Form XObject，避免渲染越来越慢
+        if el_type == "shiftContent":
+            try:
+                for p_i in range(doc.page_count):
+                    doc[p_i].clean_contents()
+            except Exception:
+                pass
+            out_bytes = doc.tobytes(garbage=4, clean=True, deflate=True)
+        else:
+            out_bytes = doc.tobytes(garbage=3, deflate=True)
         return Response(
             content=out_bytes,
             media_type="application/pdf",
@@ -684,6 +695,42 @@ async def summarize_endpoint(
     try:
         return JSONResponse(
             content=summarize_pdf_doc(doc, max_sentences=maxSentences, max_keywords=maxKeywords)
+        )
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/forms/list", dependencies=[Depends(verify_token)])
+async def forms_list_endpoint(file: UploadFile = File(...)) -> JSONResponse:
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        fields = list_form_fields(doc)
+        return JSONResponse(content={"fields": fields, "count": len(fields)})
+    finally:
+        doc.close()
+
+
+@app.post("/v1/pdf/forms/fill", dependencies=[Depends(verify_token)])
+async def forms_fill_endpoint(
+    file: UploadFile = File(...),
+    payload: str = Form(...),
+) -> Response:
+    try:
+        values = json.loads(payload)
+        if not isinstance(values, dict):
+            raise ValueError("values 必须是 JSON 对象")
+    except Exception as exc:
+        raise ApiError(400, "BAD_REQUEST", f"payload 不是合法 JSON 对象：{exc}") from exc
+    data = await file.read()
+    doc = _open_pdf_checked(data)
+    try:
+        updated = fill_form_fields(doc, values)
+        out_bytes = doc.tobytes(garbage=3, deflate=True)
+        return Response(
+            content=out_bytes,
+            media_type="application/pdf",
+            headers={"X-Fields-Updated": str(updated)},
         )
     finally:
         doc.close()

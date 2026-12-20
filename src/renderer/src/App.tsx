@@ -956,8 +956,8 @@ export default function App() {
       }
       return
     }
-    if (toolId === 'forms' || toolId === 'translate') {
-      info('该功能已规划在第二批（离线模型 / 表单读写），敬请期待')
+    if (toolId === 'translate') {
+      info('该功能已规划在后续批次（本地离线翻译模型挂载），敬请期待')
       return
     }
     setActiveHubTool(toolId)

@@ -12,6 +12,7 @@ import {
   type EditTextRequest,
   type EditTextResult,
   type ElementPayload,
+  type FormField,
   type OcrResult,
   type OpenedFile,
   type ParseTextResult,
@@ -329,6 +330,30 @@ function registerIpc(): void {
     ): Promise<Result<SummarizeResult>> => {
       try {
         return { ok: true, data: await sidecar.summarizePdf(bytes, maxSentences, maxKeywords) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarFormsList,
+    async (_e, bytes: Uint8Array): Promise<Result<FormField[]>> => {
+      try {
+        return { ok: true, data: await sidecar.listFormFields(bytes) }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.sidecarFormsFill,
+    async (
+      _e,
+      bytes: Uint8Array,
+      values: Record<string, string | boolean>
+    ): Promise<Result<{ bytes: Uint8Array; updated: number }>> => {
+      try {
+        return { ok: true, data: await sidecar.fillFormFields(bytes, values) }
       } catch (e) {
         return { ok: false, error: (e as Error).message || String(e) }
       }

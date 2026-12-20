@@ -13,6 +13,7 @@ import {
   type EditTextRequest,
   type EditTextResult,
   type ElementPayload,
+  type FormField,
   type OcrResult,
   type ParseTextResult,
   type PdfMetadata,
@@ -685,6 +686,28 @@ class SidecarManager {
       30_000
     )
     return (await res.json()) as SummarizeResult
+  }
+
+  public async listFormFields(bytes: Uint8Array): Promise<FormField[]> {
+    const res = await this.postPdfForm('/v1/pdf/forms/list', bytes, {}, 30_000)
+    const data = (await res.json()) as { fields: FormField[] }
+    return data.fields
+  }
+
+  public async fillFormFields(
+    bytes: Uint8Array,
+    values: Record<string, string | boolean>
+  ): Promise<{ bytes: Uint8Array; updated: number }> {
+    const res = await this.postPdfForm(
+      '/v1/pdf/forms/fill',
+      bytes,
+      { payload: JSON.stringify(values) },
+      30_000
+    )
+    return {
+      bytes: new Uint8Array(await res.arrayBuffer()),
+      updated: Number(res.headers.get('X-Fields-Updated') || 0)
+    }
   }
 }
 

@@ -354,12 +354,11 @@ export const HUB_TOOLS: HubToolDef[] = [
   {
     id: 'forms',
     title: 'PDF 表单',
-    desc: 'AcroForm 交互式表单字段填写（后续批次）',
+    desc: '自动识别 AcroForm 文本/勾选/下拉字段并填写导出',
     category: 'edit',
     tone: 'slate',
-    badge: '规划中',
     icon: <FormIcon size={18} />,
-    keywords: 'form acroform 表单'
+    keywords: 'form acroform 表单 填写'
   },
   // 安全与校验
   {

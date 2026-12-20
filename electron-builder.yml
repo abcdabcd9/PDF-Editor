@@ -27,10 +27,7 @@ win:
     - target: nsis
       arch:
         - x64
-    - target: portable
-      arch:
-        - x64
-  artifactName: '${productName}-${version}-${arch}.${ext}'
+  artifactName: '${productName}-安装包-${version}-${arch}.${ext}'
 
 nsis:
   oneClick: false
@@ -38,6 +35,3 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: PDF编辑器
-
-portable:
-  artifactName: '${productName}-${version}-便携版.${ext}'

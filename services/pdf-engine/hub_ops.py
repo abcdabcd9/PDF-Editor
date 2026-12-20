@@ -349,3 +349,62 @@ def summarize_pdf_doc(
         "sentences": top_sentences,
         "markdown": "\n".join(md_lines),
     }
+
+
+def list_form_fields(doc: pymupdf.Document) -> list[dict[str, Any]]:
+    """读取 PDF 中所有 AcroForm 表单字段（文本框、复选框、单选框、下拉/列表框）."""
+    fields: list[dict[str, Any]] = []
+    for p_idx in range(doc.page_count):
+        page = doc[p_idx]
+        widgets = page.widgets()
+        if not widgets:
+            continue
+        for w in widgets:
+            ftype = (w.field_type_string or "").lower()
+            name = w.field_name or ""
+            if not name:
+                continue
+            val = w.field_value
+            if isinstance(val, bool):
+                str_val = "true" if val else "false"
+            else:
+                str_val = "" if val is None else str(val)
+            choices = list(w.choice_values) if getattr(w, "choice_values", None) else []
+            fields.append(
+                {
+                    "name": name,
+                    "type": ftype,
+                    "value": str_val,
+                    "page": p_idx + 1,
+                    "choices": [str(c) for c in choices],
+                    "readonly": bool(getattr(w, "field_flags", 0) & 1),
+                }
+            )
+    return fields
+
+
+def fill_form_fields(doc: pymupdf.Document, values: dict[str, Any]) -> int:
+    """将表单字段值写回 PDF 并刷新外观."""
+    updated = 0
+    for p_idx in range(doc.page_count):
+        page = doc[p_idx]
+        widgets = page.widgets()
+        if not widgets:
+            continue
+        for w in widgets:
+            name = w.field_name or ""
+            if not name or name not in values:
+                continue
+            raw = values[name]
+            ftype = (w.field_type_string or "").lower()
+            if "check" in ftype:
+                truthy = raw in (True, "true", "True", "1", "Yes", "On", 1)
+                w.field_value = True if truthy else False
+            else:
+                w.field_value = "" if raw is None else str(raw)
+            try:
+                w.update()
+            except Exception:
+                pass
+            updated += 1
+    return updated
