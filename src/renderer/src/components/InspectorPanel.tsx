@@ -40,6 +40,7 @@ interface Props {
     distribute: boolean
   ): void
   onNudge(spans: TextSpan[], dx: number, dy: number, eraseOnly?: boolean): void
+  highlightFontName?: string | null
   onHighlightFont?(fontName: string | null): void
 }
 
@@ -61,6 +62,7 @@ export default function InspectorPanel({
   onUseColor,
   onDistribute,
   onNudge,
+  highlightFontName,
   onHighlightFont
 }: Props) {
   return (
@@ -105,6 +107,35 @@ export default function InspectorPanel({
 
       {error && <div className="inspector-error">{error}</div>}
 
+      {highlightFontName && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: '6px 12px',
+            margin: '0 10px 6px',
+            borderRadius: 8,
+            background: 'rgba(168, 85, 247, 0.14)',
+            border: '1px solid rgba(147, 51, 234, 0.4)',
+            fontSize: 11.5
+          }}
+        >
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            高亮字体：<strong>{highlightFontName.replace(/^[A-Z]{6}\+/, '')}</strong>
+          </span>
+          <button
+            type="button"
+            className="link"
+            style={{ padding: 0, fontSize: 11.5, flexShrink: 0 }}
+            onClick={() => onHighlightFont?.(null)}
+          >
+            取消高亮
+          </button>
+        </div>
+      )}
+
       <div className="inspector-body">
         {selectedSpans.length === 0 ? (
           <p className="muted">
@@ -126,6 +157,7 @@ export default function InspectorPanel({
             onApplyEdit={onApplyEdit}
             onUseColor={onUseColor}
             onNudge={onNudge}
+            highlightFontName={highlightFontName}
             onHighlightFont={onHighlightFont}
           />
         ) : (
@@ -193,6 +225,7 @@ function SingleSpanEditor({
   onApplyEdit,
   onUseColor,
   onNudge,
+  highlightFontName,
   onHighlightFont
 }: {
   pageIndex: number
@@ -205,6 +238,7 @@ function SingleSpanEditor({
   onApplyEdit(req: EditTextRequest): void
   onUseColor(c: string): void
   onNudge(spans: TextSpan[], dx: number, dy: number, eraseOnly?: boolean): void
+  highlightFontName?: string | null
   onHighlightFont?(fontName: string | null): void
 }) {
   const stripBoldFromFontName = (name: string): string => {
@@ -328,6 +362,7 @@ function SingleSpanEditor({
             value={preferredFontPath}
             fonts={fonts}
             docFonts={docFonts}
+            highlightFontName={highlightFontName}
             onChange={setPreferredFontPath}
             onHighlightFont={onHighlightFont}
           />

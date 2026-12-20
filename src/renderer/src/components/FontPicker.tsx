@@ -7,6 +7,7 @@ interface Props {
   fonts: SystemFont[]
   docFonts: DocumentFont[]
   autoHint?: string
+  highlightFontName?: string | null
   onChange(path: string): void
   onHighlightFont?(fontName: string | null): void
 }
@@ -17,12 +18,14 @@ export default function FontPicker({
   fonts,
   docFonts,
   autoHint,
+  highlightFontName,
   onChange,
   onHighlightFont
 }: Props) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
-  const [activeRawName, setActiveRawName] = useState<string>('')
+  const [localActiveRawName, setLocalActiveRawName] = useState<string>('')
+  const activeRawName = highlightFontName !== undefined ? highlightFontName || '' : localActiveRawName
   const wrapRef = useRef<HTMLDivElement>(null)
 
   const selectedName = useMemo(() => {
@@ -46,7 +49,7 @@ export default function FontPicker({
   }, [fonts, q])
 
   const pick = (path: string, rawName = ''): void => {
-    setActiveRawName(rawName)
+    setLocalActiveRawName(rawName)
     onChange(path)
     onHighlightFont?.(rawName || null)
     setQuery('')

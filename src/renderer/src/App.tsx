@@ -1668,6 +1668,7 @@ export default function App() {
                     })
                   }}
                   onNudge={(spans, dx, dy, eraseOnly) => void nudgeOrErase(spans, dx, dy, eraseOnly)}
+                  highlightFontName={highlightFontName}
                   onHighlightFont={setHighlightFontName}
                 />
               </div>

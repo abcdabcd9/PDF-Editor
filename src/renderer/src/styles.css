@@ -1174,6 +1174,7 @@ input:focus, select:focus, textarea:focus {
 /* 设置中心弹窗（SettingsModal） */
 .settings-modal {
   width: min(960px, 92vw);
+  max-width: 92vw;
   height: min(680px, 86vh);
   min-height: 520px;
   max-height: 88vh;
@@ -1693,7 +1694,7 @@ input:focus, select:focus, textarea:focus {
 .tab-home:hover { color: var(--accent); background: rgba(255, 255, 255, 0.78); }
 
 /* 独立工具弹窗 */
-.hub-tool-modal { width: min(520px, 92vw); max-height: 86vh; overflow-y: auto; }
+.hub-tool-modal { width: min(560px, 92vw); max-width: 92vw; max-height: 86vh; overflow-y: auto; }
 .tool-file-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .tool-file-row button {
   padding: 5px 12px;
@@ -2416,11 +2417,34 @@ input:focus, select:focus, textarea:focus {
 /* ================= 流式重排编辑器（宽敞纸张 + 固定顶部工具栏） ================= */
 .flow-modal {
   width: min(1080px, 95vw);
+  max-width: 95vw;
   height: min(820px, 90vh);
   max-height: 92vh;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.flow-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 140ms var(--ease-glass);
+}
+.flow-toggle:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.flow-toggle.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 113, 227, 0.35);
 }
 .flow-toolbar {
   display: flex;
