@@ -70,14 +70,15 @@ jobs:
           npm run build
           npx electron-builder --mac dmg zip --publish never
 
-      - name: Upload ARM64 DMG to GitHub Release
+      - name: Upload ARM64 DMG & latest-mac.yml to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
         run: |
           if [[ "$TAG" == v* ]]; then
-            echo "Uploading macOS ARM64 assets to release $TAG ..."
-            gh release upload "$TAG" dist/*arm64*.dmg dist/*arm64*.zip --clobber
+            echo "Uploading macOS ARM64 assets + latest-mac.yml to release $TAG ..."
+            ls -la dist/
+            gh release upload "$TAG" dist/latest-mac.yml dist/*arm64*.dmg dist/*arm64*.zip dist/*arm64*.blockmap --clobber
           else
             echo "Skipping release upload (TAG=$TAG)"
           fi
