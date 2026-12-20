@@ -53,6 +53,7 @@ export default function TextOverlay({
     x: number
     y: number
     guideY: number
+    guideX?: number
     caretX?: number
     snapped: boolean
     inline: boolean
@@ -72,7 +73,7 @@ export default function TextOverlay({
       const [bx0, by0, bx1, by1] = s.bbox
       const cy = (by0 + by1) / 2
       const dy = Math.abs(cy - py)
-      if (dy > 28) continue
+      if (dy > 26) continue
       const dx = px < bx0 ? bx0 - px : px > bx1 ? px - bx1 : 0
       const score = dy * 2.0 + dx * 0.45
       if (score < bestScore) {
@@ -80,43 +81,76 @@ export default function TextOverlay({
         best = s
       }
     }
-    if (!best) {
-      return { x: rawX, y: rawY, guideY: rawY, snapped: false, inline: false, label: '在此处插入文字' }
-    }
-    const [bx0, by0, bx1, by1] = best.bbox
-    const lineH = Math.max(8, by1 - by0)
-    // 光标落在该行垂直范围内 → 行内精准基线吸附（支持插入到行中间并向后顺延）
-    if (py >= by0 - 2 && py <= by1 + 2) {
-      const clampedX = Math.max(bx0, px)
-      const atEnd = px >= bx1 - 4
-      return {
-        x: (atEnd ? bx1 + 3 : clampedX) * scale,
-        y: by0 * scale,
-        guideY: by1 * scale,
-        caretX: (atEnd ? bx1 + 3 : clampedX) * scale,
-        snapped: true,
-        inline: true,
-        label: atEnd ? `行末接续 · 对齐「${best.text.slice(-8)}」` : `行内基线对齐 · 在此顺延插入`
+    // 1. 光标落在该行垂直范围内 → 行内基线吸附（支持插入到行中间并向后顺延）
+    if (best) {
+      const [bx0, by0, bx1, by1] = best.bbox
+      if (py >= by0 - 2 && py <= by1 + 2) {
+        const clampedX = Math.max(bx0, px)
+        const atEnd = px >= bx1 - 4
+        return {
+          x: (atEnd ? bx1 + 3 : clampedX) * scale,
+          y: by0 * scale,
+          guideY: by1 * scale,
+          caretX: (atEnd ? bx1 + 3 : clampedX) * scale,
+          snapped: true,
+          inline: true,
+          label: atEnd ? `行末接续 · 对齐「${best.text.slice(-8)}」` : `行内基线对齐 · 在此顺延插入`
+        }
       }
     }
-    if (py < by0) {
+    // 2. 空白位置 → 查找上方最近行与下方最近行，自动垂直居中均分间距并左对齐
+    let above: TextSpan | null = null
+    let below: TextSpan | null = null
+    for (const s of parsed.spans) {
+      if (!s.text.trim()) continue
+      if (s.bbox[3] <= py + 1) {
+        if (!above || s.bbox[3] > above.bbox[3]) above = s
+      } else if (s.bbox[1] >= py - 1) {
+        if (!below || s.bbox[1] < below.bbox[1]) below = s
+      }
+    }
+    if (above && below && below.bbox[1] - above.bbox[3] >= 6) {
+      const gap = below.bbox[1] - above.bbox[3]
+      const estH = Math.max(8, Math.min(above.bbox[3] - above.bbox[1], gap * 0.85))
+      const midY = above.bbox[3] + (gap - estH) / 2
+      const alignX = Math.abs(px - below.bbox[0]) < Math.abs(px - above.bbox[0]) ? below.bbox[0] : above.bbox[0]
+      const topDist = Math.round(midY - above.bbox[3])
+      const botDist = Math.round(below.bbox[1] - (midY + estH))
       return {
-        x: bx0 * scale,
-        y: Math.max(0, by0 - lineH - 2) * scale,
-        guideY: by0 * scale,
+        x: alignX * scale,
+        y: midY * scale,
+        guideY: (midY + estH / 2) * scale,
+        guideX: alignX * scale,
         snapped: true,
         inline: false,
-        label: `吸附至上方 · 与「${best.text.slice(0, 10)}」左对齐`
+        label: `空白居中 · 距上 ${topDist}pt / 距下 ${botDist}pt`
       }
     }
-    return {
-      x: bx0 * scale,
-      y: (by1 + 2) * scale,
-      guideY: by1 * scale,
-      snapped: true,
-      inline: false,
-      label: `吸附至下方 · 与「${best.text.slice(0, 10)}」左对齐`
+    if (best) {
+      const [bx0, by0, , by1] = best.bbox
+      const lineH = Math.max(8, by1 - by0)
+      if (py < by0) {
+        return {
+          x: bx0 * scale,
+          y: Math.max(0, by0 - lineH - 2) * scale,
+          guideY: by0 * scale,
+          guideX: bx0 * scale,
+          snapped: true,
+          inline: false,
+          label: `吸附至上方 · 与「${best.text.slice(0, 10)}」左对齐`
+        }
+      }
+      return {
+        x: bx0 * scale,
+        y: (by1 + 2) * scale,
+        guideY: by1 * scale,
+        guideX: bx0 * scale,
+        snapped: true,
+        inline: false,
+        label: `吸附至下方 · 与「${best.text.slice(0, 10)}」左对齐`
+      }
     }
+    return { x: rawX, y: rawY, guideY: rawY, snapped: false, inline: false, label: '在此处插入文字' }
   }
 
   const getLocalPoint = (clientX: number, clientY: number): { x: number; y: number } => {
@@ -306,10 +340,10 @@ export default function TextOverlay({
       {highlightFontName &&
         parsed?.spans
           .filter((s) => {
-            const target = highlightFontName.toLowerCase()
-            const f = s.font.toLowerCase()
-            const clean = f.replace(/^[a-z]{6}\+/, '')
-            return f === target || clean === target || f.includes(target)
+            const norm = (str: string) => str.toLowerCase().replace(/^[a-z]{6}\+/, '').replace(/[\s\-_]+/g, '')
+            const t = norm(highlightFontName)
+            const f = norm(s.font)
+            return Boolean(t && (f === t || f.startsWith(t) || t.startsWith(f)))
           })
           .map((s) => {
             const [x0, y0, x1, y1] = s.bbox
@@ -330,6 +364,9 @@ export default function TextOverlay({
         <>
           {textSnap.snapped && (
             <div className="text-snap-guide" style={{ top: textSnap.guideY }} />
+          )}
+          {textSnap.snapped && textSnap.guideX !== undefined && (
+            <div className="text-snap-vguide" style={{ left: textSnap.guideX }} />
           )}
           {textSnap.inline && textSnap.caretX !== undefined && (
             <div

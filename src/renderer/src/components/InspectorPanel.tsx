@@ -207,9 +207,11 @@ function SingleSpanEditor({
   onNudge(spans: TextSpan[], dx: number, dy: number, eraseOnly?: boolean): void
   onHighlightFont?(fontName: string | null): void
 }) {
+  const initBold = Boolean(span.flags & 16) || /bold|black|heavy|semibold|demi|\bbd\b/i.test(span.font)
   const [text, setText] = useState(span.text)
   const [size, setSize] = useState(span.size)
   const [color, setColor] = useState(span.color)
+  const [bold, setBold] = useState(initBold)
   const [preferredFontPath, setPreferredFontPath] = useState('')
   const [forceFallback, setForceFallback] = useState(false)
   const lineInfo = measureLineGaps(allSpans, span)
@@ -218,30 +220,48 @@ function SingleSpanEditor({
     setText(span.text)
     setSize(span.size)
     setColor(span.color)
-  }, [span.id, span.text, span.size, span.color])
+    setBold(Boolean(span.flags & 16) || /bold|black|heavy|semibold|demi|\bbd\b/i.test(span.font))
+  }, [span.id, span.text, span.size, span.color, span.flags, span.font])
 
   return (
     <div className="span-editor">
       <form
         onSubmit={(e) => {
           e.preventDefault()
+          const targetFont =
+            bold && !/bold|hebo|tibo|cobo/i.test(span.font)
+              ? `${span.font}-Bold`
+              : !bold && /bold|hebo|tibo|cobo/i.test(span.font)
+                ? span.font.replace(/[-_ ]?(Bold|Bd|Black|Heavy)$/i, '') || 'Helvetica'
+                : span.font
           onApplyEdit({
             pageIndex,
             bbox: span.bbox,
             origin: span.origin,
             originalText: span.text,
             newText: text,
-            font: span.font,
+            font: targetFont,
             size,
             color,
             rotation: span.rotation,
             preferredFontPath: preferredFontPath || null,
-            forceFallback
+            forceFallback: forceFallback || (bold !== initBold && !preferredFontPath)
           })
         }}
       >
-        <div className="field-label">新文本（留空可擦除）</div>
-        <textarea className="span-textarea" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="field-label">新文本（留空可擦除 · Ctrl+B 加粗）</div>
+        <textarea
+          className="span-textarea"
+          rows={3}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+              e.preventDefault()
+              setBold((v) => !v)
+            }
+          }}
+        />
         <div className="span-style-card">
           <div className="span-style-row">
             <span className="span-style-label">字号</span>
@@ -255,6 +275,15 @@ function SingleSpanEditor({
               className="span-size-input"
             />
             <span className="muted" style={{ fontSize: 11 }}>pt</span>
+            <button
+              type="button"
+              className={'flow-toggle' + (bold ? ' active' : '')}
+              style={{ marginLeft: 'auto', width: 28, height: 24 }}
+              title="加粗（Ctrl+B）"
+              onClick={() => setBold((v) => !v)}
+            >
+              <strong>B</strong>
+            </button>
           </div>
           <div className="span-style-row span-color-line">
             <span className="span-style-label">颜色</span>
