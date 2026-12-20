@@ -33,6 +33,9 @@ import StandaloneToolModal from './components/StandaloneToolModal'
 import FlowEditorModal from './components/FlowEditorModal'
 import CertModal from './components/CertModal'
 import PrintModal from './components/PrintModal'
+import StampLibraryModal from './components/StampLibraryModal'
+import AnnotationsModal from './components/AnnotationsModal'
+import MacroModal, { type MacroRecipe } from './components/MacroModal'
 import type { EditTool } from './components/TextOverlay'
 import {
   CompressIcon,
@@ -170,6 +173,9 @@ export default function App() {
   const [flowOpen, setFlowOpen] = useState(false)
   const [certOpen, setCertOpen] = useState(false)
   const [printOpen, setPrintOpen] = useState(false)
+  const [stampOpen, setStampOpen] = useState(false)
+  const [annotsOpen, setAnnotsOpen] = useState(false)
+  const [macroOpen, setMacroOpen] = useState(false)
   const [highlightFontName, setHighlightFontName] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'continuous' | 'dual'>('continuous')
   const [inkColor, setInkColor] = useState('#e6331a')
@@ -1410,6 +1416,24 @@ export default function App() {
                 </button>
                 <button
                   className="icon-btn"
+                  onClick={() => setStampOpen(true)}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                  title="手写绘制签名或导入透明印章 PNG，一键盖章"
+                >
+                  <PenIcon />
+                  <span>签名/印章</span>
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setAnnotsOpen(true)}
+                  disabled={!hasDoc}
+                  title="查看文档全部批注并导出 Markdown 笔记"
+                >
+                  <NoteIcon />
+                  <span>批注清单</span>
+                </button>
+                <button
+                  className="icon-btn"
                   onClick={() => setEditDialog({ kind: 'headerFooter' })}
                   disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
                 >
@@ -1612,6 +1636,15 @@ export default function App() {
                   title="打印当前 PDF（支持单面/双面打印，快捷键 Ctrl+P）"
                 >
                   <span>打印…</span>
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setMacroOpen(true)}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                  title="一键批处理配方宏（压缩 → 加页码 → 加水印）"
+                >
+                  <SparklesIcon />
+                  <span>配方宏…</span>
                 </button>
               </>
             )}
@@ -1996,6 +2029,78 @@ export default function App() {
                 ? '已发送至打印机（单面）'
                 : `已发送至打印机（双面 · ${opts.duplexMode === 'longEdge' ? '长边翻转' : '短边翻转'}）`
             )
+          }}
+        />
+      )}
+      {stampOpen && (
+        <StampLibraryModal
+          onClose={() => setStampOpen(false)}
+          onStamp={(sName, pngBytes) => {
+            void applyElement(
+              {
+                type: 'image',
+                pageIndex: page,
+                x: 340,
+                y: 660,
+                width: 160,
+                height: 60
+              },
+              { name: `${sName}.png`, mime: 'image/png', bytes: pngBytes }
+            )
+            info(`已盖章：${sName}（位于当前页右下角，可撤销）`)
+          }}
+        />
+      )}
+      {annotsOpen && doc && (
+        <AnnotationsModal
+          doc={doc}
+          pageCount={pageCount}
+          fileName={tab?.name || 'document.pdf'}
+          onJump={jumpTo}
+          onClose={() => setAnnotsOpen(false)}
+          onNotify={info}
+        />
+      )}
+      {macroOpen && bytes && tab && (
+        <MacroModal
+          onClose={() => setMacroOpen(false)}
+          onRun={async (recipe: MacroRecipe) => {
+            let cur: Uint8Array = bytes
+            if (recipe.compress) {
+              const r = await window.api.compressPdf(cur, recipe.compressLevel)
+              if (!r.ok) { fail(`配方压缩失败：${r.error}`); return }
+              cur = r.data.bytes
+            }
+            if (recipe.pageNumbers) {
+              const r = await window.api.addElement(cur, {
+                type: 'headerFooter',
+                pages: 'all',
+                footerCenter: '{page} / {total}',
+                size: 10,
+                color: '#666666',
+                margin: 24
+              })
+              if (!r.ok) { fail(`配方加页码失败：${r.error}`); return }
+              cur = r.data
+            }
+            if (recipe.watermark) {
+              const r = await window.api.addElement(cur, {
+                type: 'watermark',
+                pages: 'all',
+                text: recipe.watermarkText,
+                size: 42,
+                color: '#888888',
+                opacity: 0.22,
+                rotation: 45,
+                offsetX: 0,
+                offsetY: 0
+              })
+              if (!r.ok) { fail(`配方加水印失败：${r.error}`); return }
+              cur = r.data
+            }
+            invalidateTabCache(tab.id)
+            dispatch({ type: 'push', id: tab.id, bytes: cur })
+            info(`配方「${recipe.name}」执行完成（可按 Ctrl+Z 撤销）`)
           }}
         />
       )}

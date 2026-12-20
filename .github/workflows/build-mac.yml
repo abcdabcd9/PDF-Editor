@@ -1,0 +1,59 @@
+name: Build macOS
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python deps & bundle pdf-engine
+        working-directory: services/pdf-engine
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          pyinstaller --noconfirm --distpath dist --workpath build \
+            --hidden-import=uvicorn.logging \
+            --hidden-import=uvicorn.loops.auto \
+            --hidden-import=uvicorn.protocols.http.auto \
+            --hidden-import=uvicorn.protocols.websockets.auto \
+            --hidden-import=uvicorn.lifespan.on \
+            --hidden-import=multipart \
+            --hidden-import=openpyxl \
+            --hidden-import=pptx \
+            --hidden-import=cv2 \
+            --hidden-import=psutil \
+            --hidden-import=flow_engine \
+            --collect-data pymupdf \
+            --collect-all rapidocr_onnxruntime \
+            --collect-all onnxruntime \
+            --name pdf-engine main.py
+
+      - name: Install Node deps & build macOS DMG/ZIP
+        run: |
+          npm ci
+          npm run check:ui
+          npm test
+          npm run build
+          npx electron-builder --mac dmg zip
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdf-editor-macos
+          path: |
+            dist/*.dmg
+            dist/*.zip

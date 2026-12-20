@@ -51,3 +51,16 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: PDF 工具箱
+
+mac:
+  category: public.app-category.productivity
+  artifactName: 'PDF-Editor-${version}-${arch}.${ext}'
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
