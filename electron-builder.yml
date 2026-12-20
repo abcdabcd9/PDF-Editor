@@ -17,7 +17,24 @@ extraResources:
   - from: services/pdf-engine/dist/pdf-engine
     to: pdf-engine
 
+# 注册 Windows 默认 .pdf 文件关联（安装后可在系统「默认应用」中设为默认 PDF 阅读/编辑器）
+fileAssociations:
+  - ext: pdf
+    name: PDF 文档
+    description: 使用 PDF编辑器 打开和编辑 PDF 文件
+    role: Editor
+    mimeType: application/pdf
+    icon: build/icon.ico
+
+# 开源免费自动更新源（GitHub Releases，替换为你自己的 GitHub 用户名/仓库名即可生效）
+publish:
+  - provider: github
+    owner: YOUR_GITHUB_USER
+    repo: ues-pdf-win
+    releaseType: release
+
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
@@ -25,6 +42,9 @@ win:
   artifactName: '${productName}-安装包-${version}-${arch}.${ext}'
 
 nsis:
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true

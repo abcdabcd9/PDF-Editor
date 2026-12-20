@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { IpcChannels as C, type PdfWorkstationApi, type SidecarStatus } from '../shared/ipc'
+import {
+  IpcChannels as C,
+  type PdfWorkstationApi,
+  type SidecarStatus,
+  type UpdateStatus
+} from '../shared/ipc'
 
 const api: PdfWorkstationApi = {
   ping: () => ipcRenderer.invoke(C.appPing),
@@ -50,6 +55,24 @@ const api: PdfWorkstationApi = {
   fillFormFields: (bytes, values) => ipcRenderer.invoke(C.sidecarFormsFill, bytes, values),
   saveTextFile: (content, suggestedName, ext) =>
     ipcRenderer.invoke(C.fileSaveText, content, suggestedName, ext),
+  consumePendingOpenFiles: () => ipcRenderer.invoke(C.fileConsumePendingOpen),
+  onExternalOpenFiles: (listener) => {
+    const handler = (_e: Electron.IpcRendererEvent, paths: string[]): void => listener(paths)
+    ipcRenderer.on(C.fileOpenExternal, handler)
+    return () => {
+      ipcRenderer.removeListener(C.fileOpenExternal, handler)
+    }
+  },
+  checkForUpdates: () => ipcRenderer.invoke(C.updaterCheck),
+  downloadUpdate: () => ipcRenderer.invoke(C.updaterDownload),
+  installUpdate: () => ipcRenderer.invoke(C.updaterInstall),
+  onUpdateStatusChange: (listener) => {
+    const handler = (_e: Electron.IpcRendererEvent, status: UpdateStatus): void => listener(status)
+    ipcRenderer.on(C.updaterStatusChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(C.updaterStatusChanged, handler)
+    }
+  },
 
   getPathForFile: (file) => webUtils.getPathForFile(file),
   openPdfDialog: () => ipcRenderer.invoke(C.fileOpenDialog),

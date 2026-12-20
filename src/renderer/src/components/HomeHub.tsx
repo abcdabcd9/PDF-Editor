@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import type { LibreOfficeStatus, SidecarStatus } from '@shared/ipc'
+import type { LibreOfficeStatus, SidecarStatus, UpdateStatus } from '@shared/ipc'
 import {
   ArchiveIcon,
   CompareIcon,
@@ -440,6 +440,10 @@ export const HUB_TOOLS: HubToolDef[] = [
 interface Props {
   theme: 'light' | 'dark'
   onToggleTheme: () => void
+  updateStatus?: UpdateStatus
+  onCheckUpdate?: () => void
+  onDownloadUpdate?: () => void
+  onInstallUpdate?: () => void
   recent: string[]
   openTabCount: number
   sidecar: SidecarStatus | null
@@ -455,6 +459,10 @@ interface Props {
 export default function HomeHub({
   theme,
   onToggleTheme,
+  updateStatus,
+  onCheckUpdate,
+  onDownloadUpdate,
+  onInstallUpdate,
   recent,
   openTabCount,
   sidecar,
@@ -571,6 +579,30 @@ export default function HomeHub({
           {openTabCount > 0 && (
             <button className="hub-back-editor" onClick={onBackToEditor}>
               返回已打开文档 ({openTabCount})
+            </button>
+          )}
+          {updateStatus && onCheckUpdate && (
+            <button
+              className="hub-update-btn"
+              disabled={updateStatus.state === 'checking' || updateStatus.state === 'downloading'}
+              title={updateStatus.message || '通过 GitHub Releases 检查新版本'}
+              onClick={() => {
+                if (updateStatus.state === 'available') onDownloadUpdate?.()
+                else if (updateStatus.state === 'downloaded') onInstallUpdate?.()
+                else onCheckUpdate()
+              }}
+            >
+              {updateStatus.state === 'checking'
+                ? '正在检查更新…'
+                : updateStatus.state === 'available'
+                  ? `下载新版本 v${updateStatus.version}`
+                  : updateStatus.state === 'downloading'
+                    ? `下载更新 ${updateStatus.percent ?? 0}%`
+                    : updateStatus.state === 'downloaded'
+                      ? '重启安装新版本'
+                      : updateStatus.state === 'not-available'
+                        ? '已是最新版本'
+                        : '检查更新'}
             </button>
           )}
           <div className="hub-rail-meta">

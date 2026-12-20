@@ -16,6 +16,7 @@ import {
   type SidecarStatus,
   type SystemFont,
   type TextSpan,
+  type UpdateStatus,
   type WorkMode
 } from '@shared/ipc'
 import { currentBytes, initialState, isDirty, makeTab, reducer, type DocTab } from './store'
@@ -108,6 +109,7 @@ export default function App() {
   const [activeHubTool, setActiveHubTool] = useState<HubToolId | null>(null)
   const [mode, setMode] = useState<WorkMode>('编辑')
   const [sidecar, setSidecar] = useState<SidecarStatus | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const [state, dispatch] = useReducer(reducer, initialState)
   const [notice, setNotice] = useState<Notice>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -184,6 +186,29 @@ export default function App() {
     window.api.getLibreOfficeStatus().then(setLoStatus)
     return window.api.onSidecarStatusChange(setSidecar)
   }, [])
+  useEffect(() => {
+    const offUpdate = window.api.onUpdateStatusChange(setUpdateStatus)
+    const offExternal = window.api.onExternalOpenFiles((paths) => {
+      void (async () => {
+        for (const p of paths) await openPath(p)
+        setMode('编辑')
+        setView('editor')
+      })()
+    })
+    void window.api.consumePendingOpenFiles().then((paths) => {
+      if (paths.length > 0) {
+        void (async () => {
+          for (const p of paths) await openPath(p)
+          setMode('编辑')
+          setView('editor')
+        })()
+      }
+    })
+    return () => {
+      offUpdate()
+      offExternal()
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setPage(0)
     setSpanSel({ page: 0, ids: [] })
@@ -969,6 +994,10 @@ export default function App() {
         <HomeHub
           theme={theme}
           onToggleTheme={toggleTheme}
+          updateStatus={updateStatus}
+          onCheckUpdate={() => void window.api.checkForUpdates()}
+          onDownloadUpdate={() => void window.api.downloadUpdate()}
+          onInstallUpdate={() => void window.api.installUpdate()}
           recent={recent}
           openTabCount={state.tabs.length}
           sidecar={sidecar}

@@ -36,6 +36,13 @@ export const IpcChannels = {
   sidecarFormsFill: 'sidecar:formsFill',
   convertToPdfA: 'convert:toPdfA',
   fileSaveText: 'file:saveText',
+  // 默认打开关联与开源自动更新
+  fileConsumePendingOpen: 'file:consumePendingOpen',
+  fileOpenExternal: 'file:openExternal',
+  updaterCheck: 'updater:check',
+  updaterDownload: 'updater:download',
+  updaterInstall: 'updater:install',
+  updaterStatusChanged: 'updater:statusChanged',
   // P1
   fileOpenDialog: 'file:openDialog',
   fileRead: 'file:read',
@@ -383,6 +390,13 @@ export interface FormField {
   readonly: boolean
 }
 
+export interface UpdateStatus {
+  state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
+  version?: string
+  percent?: number
+  message?: string
+}
+
 export interface PdfWorkstationApi {
   ping(): Promise<'pong'>
   getVersion(): Promise<string>
@@ -435,6 +449,13 @@ export interface PdfWorkstationApi {
   listFormFields(bytes: Uint8Array): Promise<Result<FormField[]>>
   fillFormFields(bytes: Uint8Array, values: Record<string, string | boolean>): Promise<Result<{ bytes: Uint8Array; updated: number }>>
   saveTextFile(content: string, suggestedName: string, ext: 'md' | 'txt' | 'html'): Promise<Result<{ path: string } | null>>
+  // 默认打开关联与自动更新
+  consumePendingOpenFiles(): Promise<string[]>
+  onExternalOpenFiles(listener: (paths: string[]) => void): () => void
+  checkForUpdates(): Promise<UpdateStatus>
+  downloadUpdate(): Promise<void>
+  installUpdate(): Promise<void>
+  onUpdateStatusChange(listener: (status: UpdateStatus) => void): () => void
 
   /** 从拖拽的 File 对象获取磁盘路径 */
   getPathForFile(file: File): string

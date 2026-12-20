@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
-import { promises as fs } from 'fs'
+import { existsSync, promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
 import { randomUUID } from 'crypto'
@@ -32,13 +32,54 @@ import {
   getLibreOfficeStatus,
   installLibreOfficeViaWinget
 } from './libreoffice'
+import { initUpdater } from './updater'
+
+const pendingOpenPaths: string[] = []
+let mainWin: BrowserWindow | null = null
+
+function extractPdfArgs(argv: string[]): string[] {
+  const start = app.isPackaged ? 1 : 2
+  return argv
+    .slice(start)
+    .filter((a) => !a.startsWith('-') && /\.pdf$/i.test(a) && existsSync(a))
+}
+
+function dispatchOpenFiles(paths: string[]): void {
+  if (paths.length === 0) return
+  if (mainWin && !mainWin.isDestroyed()) {
+    if (mainWin.isMinimized()) mainWin.restore()
+    mainWin.focus()
+    mainWin.webContents.send(IpcChannels.fileOpenExternal, paths)
+  } else {
+    pendingOpenPaths.push(...paths)
+  }
+}
+
+const gotSingleLock = app.requestSingleInstanceLock()
+if (!gotSingleLock) {
+  app.quit()
+} else {
+  app.on('second-instance', (_e, argv) => {
+    const pdfs = extractPdfArgs(argv)
+    if (pdfs.length > 0) {
+      dispatchOpenFiles(pdfs)
+    } else if (mainWin && !mainWin.isDestroyed()) {
+      if (mainWin.isMinimized()) mainWin.restore()
+      mainWin.focus()
+    }
+  })
+}
 
 function createWindow(): void {
+  const iconPath = app.isPackaged
+    ? join(process.resourcesPath, '..', 'PDF编辑器.exe')
+    : join(app.getAppPath(), 'build', 'icon.png')
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
     show: false,
     title: 'PDF编辑器',
+    icon: existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -49,6 +90,10 @@ function createWindow(): void {
   })
 
   win.on('ready-to-show', () => win.show())
+  mainWin = win
+  win.on('closed', () => {
+    if (mainWin === win) mainWin = null
+  })
 
   if (process.env['ELECTRON_RENDERER_URL']) {
     win.loadURL(process.env['ELECTRON_RENDERER_URL'])
@@ -228,6 +273,10 @@ function registerIpc(): void {
   )
   ipcMain.handle(IpcChannels.convertStatus, () => getLibreOfficeStatus())
   ipcMain.handle(IpcChannels.convertInstallLibreOffice, () => installLibreOfficeViaWinget())
+  ipcMain.handle(IpcChannels.fileConsumePendingOpen, () => {
+    const copy = pendingOpenPaths.splice(0, pendingOpenPaths.length)
+    return copy
+  })
   ipcMain.handle(
     IpcChannels.convertToPdf,
     async (_e, extensions?: string[]): Promise<Result<OpenedFile | null>> => {
@@ -453,8 +502,11 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(() => {
+  if (!gotSingleLock) return
+  pendingOpenPaths.push(...extractPdfArgs(process.argv))
   Menu.setApplicationMenu(null)
   registerIpc()
+  initUpdater()
   createWindow()
   void sidecar.start()
   app.on('activate', () => {
