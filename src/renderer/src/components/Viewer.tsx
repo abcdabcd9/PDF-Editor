@@ -18,6 +18,7 @@ interface Props {
   selectedSpanPage?: number
   selectedSpanIds?: Set<string>
   selectedSpanByPage?: Record<number, Set<string>>
+  highlightFontName?: string | null
   onSelectSpans?(pageIndex: number, ids: string[], add: boolean): void
   onPlaceText?(pageIndex: number, x: number, y: number): void
   onPlaceNote?(pageIndex: number, x: number, y: number): void
@@ -41,6 +42,7 @@ export default function Viewer({
   selectedSpanPage,
   selectedSpanIds,
   selectedSpanByPage,
+  highlightFontName,
   onSelectSpans,
   onPlaceText,
   onPlaceNote,
@@ -194,6 +196,7 @@ export default function Viewer({
                 parsed={parsed}
                 scale={scale}
                 tool={editTool}
+                highlightFontName={highlightFontName}
                 selectedIds={
                   selectedSpanByPage?.[i] ??
                   (selectedSpanPage === i && selectedSpanIds ? selectedSpanIds : new Set())

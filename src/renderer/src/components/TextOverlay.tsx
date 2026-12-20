@@ -8,6 +8,7 @@ interface Props {
   scale: number
   tool: EditTool
   selectedIds: Set<string>
+  highlightFontName?: string | null
   onSelect(ids: string[], add: boolean): void
   onPlaceText?(x: number, y: number): void
   onPlaceNote?(x: number, y: number): void
@@ -32,6 +33,7 @@ export default function TextOverlay({
   scale,
   tool,
   selectedIds,
+  highlightFontName,
   onSelect,
   onPlaceText,
   onPlaceNote,
@@ -51,7 +53,9 @@ export default function TextOverlay({
     x: number
     y: number
     guideY: number
+    caretX?: number
     snapped: boolean
+    inline: boolean
     label: string
   } | null>(null)
 
@@ -59,48 +63,59 @@ export default function TextOverlay({
     const px = rawX / scale
     const py = rawY / scale
     if (!parsed || parsed.spans.length === 0) {
-      return { x: rawX, y: rawY, guideY: rawY, snapped: false, label: '在此处插入文字' }
+      return { x: rawX, y: rawY, guideY: rawY, snapped: false, inline: false, label: '在此处插入文字' }
     }
-    // 找垂直距离最近的文字行（28pt 内自动吸附）
     let best: TextSpan | null = null
-    let bestDy = 28
+    let bestScore = Infinity
     for (const s of parsed.spans) {
       if (!s.text.trim()) continue
-      const cy = (s.bbox[1] + s.bbox[3]) / 2
+      const [bx0, by0, bx1, by1] = s.bbox
+      const cy = (by0 + by1) / 2
       const dy = Math.abs(cy - py)
-      if (dy < bestDy) {
-        bestDy = dy
+      if (dy > 28) continue
+      const dx = px < bx0 ? bx0 - px : px > bx1 ? px - bx1 : 0
+      const score = dy * 2.0 + dx * 0.45
+      if (score < bestScore) {
+        bestScore = score
         best = s
       }
     }
     if (!best) {
-      return { x: rawX, y: rawY, guideY: rawY, snapped: false, label: '在此处插入文字' }
+      return { x: rawX, y: rawY, guideY: rawY, snapped: false, inline: false, label: '在此处插入文字' }
     }
     const [bx0, by0, bx1, by1] = best.bbox
     const lineH = Math.max(8, by1 - by0)
-    // 如果光标接近该行右侧末尾 → 吸附到同行末尾；如果在行上方/下方 → 吸附到左对齐基线
-    let sx = bx0
-    let sy = by1 + 2
-    let label = `吸附至下方 · 与「${best.text.slice(0, 10)}」左对齐`
-    if (py < by0 + lineH * 0.3) {
-      sx = bx0
-      sy = Math.max(0, by0 - lineH - 2)
-      label = `吸附至上方 · 与「${best.text.slice(0, 10)}」左对齐`
-    } else if (px >= bx1 - 6) {
-      sx = bx1 + 4
-      sy = by0
-      label = `吸附至同行末尾`
-    } else if (Math.abs(px - bx0) < 36 && py >= by0 && py <= by1) {
-      sx = bx0
-      sy = by0
-      label = `吸附至行首`
+    // 光标落在该行垂直范围内 → 行内精准基线吸附（支持插入到行中间并向后顺延）
+    if (py >= by0 - 2 && py <= by1 + 2) {
+      const clampedX = Math.max(bx0, px)
+      const atEnd = px >= bx1 - 4
+      return {
+        x: (atEnd ? bx1 + 3 : clampedX) * scale,
+        y: by0 * scale,
+        guideY: by1 * scale,
+        caretX: (atEnd ? bx1 + 3 : clampedX) * scale,
+        snapped: true,
+        inline: true,
+        label: atEnd ? `行末接续 · 对齐「${best.text.slice(-8)}」` : `行内基线对齐 · 在此顺延插入`
+      }
+    }
+    if (py < by0) {
+      return {
+        x: bx0 * scale,
+        y: Math.max(0, by0 - lineH - 2) * scale,
+        guideY: by0 * scale,
+        snapped: true,
+        inline: false,
+        label: `吸附至上方 · 与「${best.text.slice(0, 10)}」左对齐`
+      }
     }
     return {
-      x: sx * scale,
-      y: sy * scale,
-      guideY: (py < by0 + lineH * 0.3 ? by0 : by1) * scale,
+      x: bx0 * scale,
+      y: (by1 + 2) * scale,
+      guideY: by1 * scale,
       snapped: true,
-      label
+      inline: false,
+      label: `吸附至下方 · 与「${best.text.slice(0, 10)}」左对齐`
     }
   }
 
@@ -288,18 +303,51 @@ export default function TextOverlay({
         setTextSnap(null)
       }}
     >
+      {highlightFontName &&
+        parsed?.spans
+          .filter((s) => {
+            const target = highlightFontName.toLowerCase()
+            const f = s.font.toLowerCase()
+            const clean = f.replace(/^[a-z]{6}\+/, '')
+            return f === target || clean === target || f.includes(target)
+          })
+          .map((s) => {
+            const [x0, y0, x1, y1] = s.bbox
+            return (
+              <div
+                key={`fh-${s.id}`}
+                className="font-hit-box"
+                style={{
+                  left: x0 * scale,
+                  top: y0 * scale,
+                  width: Math.max(2, (x1 - x0) * scale),
+                  height: Math.max(2, (y1 - y0) * scale)
+                }}
+              />
+            )
+          })}
       {tool === 'text' && textSnap && (
         <>
           {textSnap.snapped && (
             <div className="text-snap-guide" style={{ top: textSnap.guideY }} />
+          )}
+          {textSnap.inline && textSnap.caretX !== undefined && (
+            <div
+              className="text-inline-caret"
+              style={{
+                left: textSnap.caretX,
+                top: textSnap.y,
+                height: Math.max(12, textSnap.guideY - textSnap.y)
+              }}
+            />
           )}
           <div
             className={'text-ghost-box' + (textSnap.snapped ? ' is-snapped' : '')}
             style={{
               left: textSnap.x,
               top: textSnap.y,
-              width: Math.max(120, 190 * scale),
-              height: Math.max(22, 24 * scale)
+              width: Math.max(120, 185 * scale),
+              height: Math.max(20, 22 * scale)
             }}
           >
             <span>{textSnap.label}</span>

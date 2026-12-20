@@ -40,6 +40,7 @@ interface Props {
     distribute: boolean
   ): void
   onNudge(spans: TextSpan[], dx: number, dy: number, eraseOnly?: boolean): void
+  onHighlightFont?(fontName: string | null): void
 }
 
 export default function InspectorPanel({
@@ -59,7 +60,8 @@ export default function InspectorPanel({
   onApplyEdit,
   onUseColor,
   onDistribute,
-  onNudge
+  onNudge,
+  onHighlightFont
 }: Props) {
   return (
     <aside className="inspector">
@@ -124,6 +126,7 @@ export default function InspectorPanel({
             onApplyEdit={onApplyEdit}
             onUseColor={onUseColor}
             onNudge={onNudge}
+            onHighlightFont={onHighlightFont}
           />
         ) : (
           <MultiSpan
@@ -189,7 +192,8 @@ function SingleSpanEditor({
   disabled,
   onApplyEdit,
   onUseColor,
-  onNudge
+  onNudge,
+  onHighlightFont
 }: {
   pageIndex: number
   span: TextSpan
@@ -201,6 +205,7 @@ function SingleSpanEditor({
   onApplyEdit(req: EditTextRequest): void
   onUseColor(c: string): void
   onNudge(spans: TextSpan[], dx: number, dy: number, eraseOnly?: boolean): void
+  onHighlightFont?(fontName: string | null): void
 }) {
   const [text, setText] = useState(span.text)
   const [size, setSize] = useState(span.size)
@@ -270,6 +275,7 @@ function SingleSpanEditor({
             fonts={fonts}
             docFonts={docFonts}
             onChange={setPreferredFontPath}
+            onHighlightFont={onHighlightFont}
           />
         )}
         <label className="field-check">

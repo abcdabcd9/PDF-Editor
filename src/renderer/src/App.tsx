@@ -166,6 +166,7 @@ export default function App() {
   const [view, setView] = useState<'home' | 'editor'>('home')
   const [activeHubTool, setActiveHubTool] = useState<HubToolId | null>(null)
   const [flowOpen, setFlowOpen] = useState(false)
+  const [highlightFontName, setHighlightFontName] = useState<string | null>(null)
   const [mode, setMode] = useState<WorkMode>('编辑')
   const [sidecar, setSidecar] = useState<SidecarStatus | null>(null)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
@@ -1596,6 +1597,7 @@ export default function App() {
               selectedSpanPage={spanSel.page}
               selectedSpanIds={selectedSpanIdSet}
               selectedSpanByPage={selectedSpanByPage}
+              highlightFontName={highlightFontName}
               onSelectSpans={onSelectSpans}
               onPlaceText={(p, x, y) => setEditDialog({ kind: 'text', pageIndex: p, x, y })}
               onPlaceNote={(p, x, y) => setEditDialog({ kind: 'note', pageIndex: p, x, y })}
@@ -1666,6 +1668,7 @@ export default function App() {
                     })
                   }}
                   onNudge={(spans, dx, dy, eraseOnly) => void nudgeOrErase(spans, dx, dy, eraseOnly)}
+                  onHighlightFont={setHighlightFontName}
                 />
               </div>
             )}

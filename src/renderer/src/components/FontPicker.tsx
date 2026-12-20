@@ -8,6 +8,7 @@ interface Props {
   docFonts: DocumentFont[]
   autoHint?: string
   onChange(path: string): void
+  onHighlightFont?(fontName: string | null): void
 }
 
 export default function FontPicker({
@@ -16,7 +17,8 @@ export default function FontPicker({
   fonts,
   docFonts,
   autoHint,
-  onChange
+  onChange,
+  onHighlightFont
 }: Props) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
@@ -46,6 +48,7 @@ export default function FontPicker({
   const pick = (path: string, rawName = ''): void => {
     setActiveRawName(rawName)
     onChange(path)
+    onHighlightFont?.(rawName || null)
     setQuery('')
     setOpen(false)
   }
