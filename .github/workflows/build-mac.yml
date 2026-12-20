@@ -2,9 +2,17 @@ name: Build macOS
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：直接上传到的 Release 标签（例如 v0.3.0）'
+        required: false
+        default: 'v0.3.0'
   push:
     tags:
       - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build-mac:
@@ -54,7 +62,7 @@ jobs:
             rm -rf "build/${name}.iconset"
           done
 
-      - name: Install Node deps & build macOS DMG/ZIP
+      - name: Install Node deps & build macOS DMG/ZIP (arm64)
         run: |
           npm ci
           npm run check:ui
@@ -62,10 +70,22 @@ jobs:
           npm run build
           npx electron-builder --mac dmg zip --publish never
 
+      - name: Upload ARM64 DMG to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
+        run: |
+          if [[ "$TAG" == v* ]]; then
+            echo "Uploading macOS ARM64 assets to release $TAG ..."
+            gh release upload "$TAG" dist/*arm64*.dmg dist/*arm64*.zip --clobber
+          else
+            echo "Skipping release upload (TAG=$TAG)"
+          fi
+
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
           name: pdf-editor-macos
           path: |
-            dist/*.dmg
-            dist/*.zip
+            dist/*arm64*.dmg
+            dist/*arm64*.zip
