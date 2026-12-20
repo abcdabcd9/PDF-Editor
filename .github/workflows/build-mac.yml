@@ -48,6 +48,8 @@ jobs:
             --collect-data pymupdf \
             --collect-all rapidocr_onnxruntime \
             --collect-all onnxruntime \
+            --collect-all pyhanko \
+            --collect-all pyhanko_certvalidator \
             --name pdf-engine main.py
 
       - name: Generate macOS .icns icons from PNG

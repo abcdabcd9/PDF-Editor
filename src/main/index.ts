@@ -469,6 +469,39 @@ function registerIpc(): void {
       }
     }
   )
+  ipcMain.handle(
+    IpcChannels.certPickP12,
+    async (): Promise<Result<{ path: string; name: string } | null>> => {
+      try {
+        const r = await dialog.showOpenDialog({
+          title: '选择个人数字证书（.p12 / .pfx）',
+          filters: [{ name: 'PKCS#12 证书', extensions: ['p12', 'pfx'] }],
+          properties: ['openFile']
+        })
+        if (r.canceled || r.filePaths.length === 0) return { ok: true, data: null }
+        const p = r.filePaths[0]
+        return { ok: true, data: { path: p, name: basename(p) } }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.certSignPades,
+    async (
+      _e,
+      bytes: Uint8Array,
+      opts: { certPath: string; password: string; reason?: string; location?: string; visible?: boolean; pageIndex?: number }
+    ): Promise<Result<Uint8Array>> => {
+      try {
+        const certBuf = await fs.readFile(opts.certPath)
+        const signed = await sidecar.signPades(bytes, new Uint8Array(certBuf), opts)
+        return { ok: true, data: signed }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
   // 防抖草稿自动保存与恢复（退出时无弹窗，下次启动自动无损恢复未保存修改）
   const draftsDir = () => join(app.getPath('userData'), 'drafts')
   const safeDraftId = (key: string) => key.replace(/[^a-zA-Z0-9_-]/g, '_').slice(-80)

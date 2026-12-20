@@ -2154,8 +2154,14 @@ export default function App() {
         <CertModal
           bytes={bytes}
           fileName={tab?.name || 'document.pdf'}
+          pageIndex={page}
           onClose={() => setCertOpen(false)}
           onNotify={info}
+          onSigned={(signedBytes) => {
+            if (!tab) return
+            invalidateTabCache(tab.id)
+            dispatch({ type: 'push', id: tab.id, bytes: signedBytes })
+          }}
           onStampCert={(c) => {
             const cn = (c.subject.match(/CN=([^,]+)/i)?.[1] || c.subject).trim()
             const iss = (c.issuer.match(/CN=([^,]+)/i)?.[1] || c.issuer).trim()

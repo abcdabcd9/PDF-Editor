@@ -54,6 +54,8 @@ export const IpcChannels = {
   printerList: 'printer:list',
   certList: 'cert:list',
   certOpenAutoFirma: 'cert:openAutoFirma',
+  certPickP12: 'cert:pickP12',
+  certSignPades: 'cert:signPades',
   draftSave: 'draft:save',
   draftLoad: 'draft:load',
   draftClear: 'draft:clear',
@@ -538,6 +540,13 @@ export interface PdfWorkstationApi {
   listCertificates(): Promise<Result<{ subject: string; issuer: string; notAfter: string; thumbprint: string; hasPrivateKey: boolean; isSpanishCa: boolean }[]>>
   /** 检测并启动西班牙官方 AutoFirma 执行具备法律效力的 PAdES 密码学签名 */
   openAutoFirma(bytes: Uint8Array, fileName?: string): Promise<Result<{ launched: boolean; downloadUrl?: string }>>
+  /** 选择本地 .p12 / .pfx 数字证书文件 */
+  pickP12Cert(): Promise<Result<{ path: string; name: string } | null>>
+  /** 内置 pyHanko 直接执行标准 PAdES 密码学签名（无需 AutoFirma） */
+  signPades(
+    bytes: Uint8Array,
+    opts: { certPath: string; password: string; reason?: string; location?: string; visible?: boolean; pageIndex?: number }
+  ): Promise<Result<Uint8Array>>
   /** 静默保存未保存草稿（防抖自动恢复，无退出弹窗） */
   saveDraft(meta: { key: string; name: string; path: string | null }, bytes: Uint8Array): Promise<Result<boolean>>
   /** 读取上次未保存的草稿列表 */

@@ -582,6 +582,41 @@ class SidecarManager {
     return new Uint8Array(await res.arrayBuffer())
   }
 
+  public async signPades(
+    pdfBytes: Uint8Array,
+    certBytes: Uint8Array,
+    opts: { password?: string; reason?: string; location?: string; visible?: boolean; pageIndex?: number }
+  ): Promise<Uint8Array> {
+    if (this.status.state !== 'running' || !this.port) {
+      throw new Error('Sidecar 引擎未运行，请先重启引擎')
+    }
+    const form = new FormData()
+    form.append('file', new Blob([pdfBytes.slice()], { type: 'application/pdf' }), 'doc.pdf')
+    form.append('cert', new Blob([certBytes.slice()], { type: 'application/x-pkcs12' }), 'cert.p12')
+    form.append('password', opts.password || '')
+    form.append('reason', opts.reason || '')
+    form.append('location', opts.location || '')
+    form.append('visible', opts.visible === false ? 'false' : 'true')
+    form.append('page_index', String(Math.max(0, opts.pageIndex || 0)))
+    const res = await fetch(`http://127.0.0.1:${this.port}/v1/pdf/sign-pades`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.token}` },
+      body: form,
+      signal: AbortSignal.timeout(45_000)
+    })
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`
+      try {
+        const j = (await res.json()) as { error?: { message?: string } }
+        if (j?.error?.message) detail = j.error.message
+      } catch {
+        /* ignore */
+      }
+      throw new Error(detail)
+    }
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
   public async compressPdf(
     bytes: Uint8Array,
     level: 'low' | 'medium' | 'high'

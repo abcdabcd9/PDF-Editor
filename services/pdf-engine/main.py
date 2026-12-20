@@ -805,6 +805,89 @@ def _start_parent_watchdog(parent_pid: int) -> None:
     threading.Thread(target=_watch, daemon=True, name="parent-watchdog").start()
 
 
+@app.post("/v1/pdf/sign-pades", dependencies=[Depends(verify_token)])
+async def sign_pades_endpoint(
+    file: UploadFile = File(...),
+    cert: UploadFile = File(...),
+    password: str = Form(default=""),
+    reason: str = Form(default=""),
+    location: str = Form(default=""),
+    field_name: str = Form(default="Signature1"),
+    visible: str = Form(default="true"),
+    page_index: int = Form(default=0),
+) -> Response:
+    """使用用户提供的 .p12/.pfx 证书执行标准 PAdES 密码学数字签名（零第三方软件依赖，私钥不落盘保留）。"""
+    import io
+    import tempfile
+    from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+    from pyhanko.sign import fields, signers
+    from pyhanko.sign.fields import SigFieldSpec
+
+    pdf_bytes = await file.read()
+    cert_bytes = await cert.read()
+    if len(pdf_bytes) > MAX_FILE_BYTES:
+        raise ApiError(413, "FILE_TOO_LARGE", "PDF 文件超过 200 MB 上限")
+    if not cert_bytes:
+        raise ApiError(400, "BAD_REQUEST", "证书文件为空")
+
+    tmp_cert_path = ""
+    try:
+        fd, tmp_cert_path = tempfile.mkstemp(suffix=".p12")
+        with os.fdopen(fd, "wb") as tf:
+            tf.write(cert_bytes)
+
+        passphrase = password.encode("utf-8") if password else None
+        try:
+            signer = signers.SimpleSigner.load_pkcs12(pfx_file=tmp_cert_path, passphrase=passphrase)
+        except Exception as exc:
+            raise ApiError(400, "CERT_LOAD_FAILED", f"无法加载证书（请检查密码或文件格式）：{exc}") from exc
+
+        in_buf = io.BytesIO(pdf_bytes)
+        w = IncrementalPdfFileWriter(in_buf)
+
+        # 生成唯一签名域名称，支持多次会签
+        fname = (field_name or "Signature1").strip() or "Signature1"
+        existing_fields = fields.enumerate_sig_fields(w)
+        existing_names = {f[0] for f in existing_fields}
+        if fname in existing_names:
+            idx = 2
+            while f"Signature{idx}" in existing_names:
+                idx += 1
+            fname = f"Signature{idx}"
+
+        if visible.lower() == "true":
+            fields.append_signature_field(
+                w,
+                sig_field_spec=SigFieldSpec(
+                    sig_field_name=fname,
+                    on_page=max(0, int(page_index)),
+                    box=(36, 36, 260, 96),
+                ),
+            )
+        else:
+            fields.append_signature_field(w, sig_field_spec=SigFieldSpec(sig_field_name=fname))
+
+        meta = signers.PdfSignatureMetadata(
+            field_name=fname,
+            reason=reason.strip() or None,
+            location=location.strip() or None,
+            subfilter=fields.SigSeedSubFilter.PADES,
+        )
+        out_buf = io.BytesIO()
+        signers.sign_pdf(w, signature_meta=meta, signer=signer, output=out_buf)
+        return Response(content=out_buf.getvalue(), media_type="application/pdf")
+    except ApiError:
+        raise
+    except Exception as exc:
+        raise ApiError(400, "SIGN_FAILED", f"PAdES 签名失败：{exc}") from exc
+    finally:
+        if tmp_cert_path and os.path.exists(tmp_cert_path):
+            try:
+                os.remove(tmp_cert_path)
+            except OSError:
+                pass
+
+
 def main() -> None:
     global _server
     parser = argparse.ArgumentParser(description="UES-PDF-WIN Python Sidecar")
