@@ -53,6 +53,7 @@ export const IpcChannels = {
   filePrint: 'file:print',
   printerList: 'printer:list',
   certList: 'cert:list',
+  certOpenAutoFirma: 'cert:openAutoFirma',
   draftSave: 'draft:save',
   draftLoad: 'draft:load',
   draftClear: 'draft:clear',
@@ -535,6 +536,8 @@ export interface PdfWorkstationApi {
   ): Promise<Result<boolean>>
   /** 枚举 Windows 个人证书存储区中的电子证书（含西班牙 FNMT/ACCV/DNIe） */
   listCertificates(): Promise<Result<{ subject: string; issuer: string; notAfter: string; thumbprint: string; hasPrivateKey: boolean; isSpanishCa: boolean }[]>>
+  /** 检测并启动西班牙官方 AutoFirma 执行具备法律效力的 PAdES 密码学签名 */
+  openAutoFirma(bytes: Uint8Array, fileName?: string): Promise<Result<{ launched: boolean; downloadUrl?: string }>>
   /** 静默保存未保存草稿（防抖自动恢复，无退出弹窗） */
   saveDraft(meta: { key: string; name: string; path: string | null }, bytes: Uint8Array): Promise<Result<boolean>>
   /** 读取上次未保存的草稿列表 */

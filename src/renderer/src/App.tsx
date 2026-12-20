@@ -36,6 +36,7 @@ import PrintModal from './components/PrintModal'
 import StampLibraryModal from './components/StampLibraryModal'
 import AnnotationsModal from './components/AnnotationsModal'
 import MacroModal, { type MacroRecipe } from './components/MacroModal'
+import CompareModal from './components/CompareModal'
 import { modKeyLabel, fmtShortcut } from './platform'
 import type { EditTool } from './components/TextOverlay'
 import {
@@ -177,6 +178,7 @@ export default function App() {
   const [stampOpen, setStampOpen] = useState(false)
   const [annotsOpen, setAnnotsOpen] = useState(false)
   const [macroOpen, setMacroOpen] = useState(false)
+  const [compareOpen, setCompareOpen] = useState(false)
   const [highlightFontName, setHighlightFontName] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'continuous' | 'dual'>('continuous')
   const [inkColor, setInkColor] = useState('#e6331a')
@@ -1673,6 +1675,15 @@ export default function App() {
                   <SparklesIcon />
                   <span>配方宏…</span>
                 </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setCompareOpen(true)}
+                  disabled={disabled || !hasDoc || sidecar?.state !== 'running'}
+                  title="选择另一份 PDF 进行双版本文字差异对比"
+                >
+                  <SearchIcon />
+                  <span>对比 PDF…</span>
+                </button>
               </>
             )}
             {MODE_HINTS[mode] && <span className="muted" style={{ fontSize: 12 }}>{MODE_HINTS[mode]}</span>}
@@ -2131,9 +2142,20 @@ export default function App() {
           }}
         />
       )}
+      {compareOpen && bytes && (
+        <CompareModal
+          sourceBytes={bytes}
+          fileName={tab?.name || 'document.pdf'}
+          onClose={() => setCompareOpen(false)}
+          onNotify={info}
+        />
+      )}
       {certOpen && (
         <CertModal
+          bytes={bytes}
+          fileName={tab?.name || 'document.pdf'}
           onClose={() => setCertOpen(false)}
+          onNotify={info}
           onStampCert={(c) => {
             const cn = (c.subject.match(/CN=([^,]+)/i)?.[1] || c.subject).trim()
             const iss = (c.issuer.match(/CN=([^,]+)/i)?.[1] || c.issuer).trim()

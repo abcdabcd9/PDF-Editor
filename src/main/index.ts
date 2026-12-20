@@ -3,7 +3,7 @@ import { execFile } from 'child_process'
 import { existsSync, promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
-import { randomUUID } from 'crypto'
+import { randomUUID, X509Certificate } from 'crypto'
 import {
   IpcChannels,
   type CompareResult,
@@ -365,6 +365,44 @@ function registerIpc(): void {
       }[]
     >
   > => {
+      if (process.platform === 'darwin') {
+        try {
+          const pemDump = await new Promise<string>((resolve, reject) => {
+            execFile('security', ['find-certificate', '-a', '-p'], { timeout: 8000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+              if (err) reject(err)
+              else resolve(stdout)
+            })
+          })
+          const pems = pemDump.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) || []
+          const seen = new Set<string>()
+          const list = []
+          for (const pem of pems) {
+            try {
+              const x = new X509Certificate(pem)
+              if (seen.has(x.fingerprint)) continue
+              seen.add(x.fingerprint)
+              const hay = `${x.subject} ${x.issuer}`.toUpperCase()
+              const isSpanishCa = /FNMT|ACCV|DNIE|CERES|CAMERFIRMA|FIRMAPROFESIONAL|UANATACA/.test(hay)
+              // 仅展示西班牙 CA 或个人签名证书，避免系统根证书过多刷屏
+              if (!isSpanishCa && !x.subject.includes('CN=')) continue
+              if (!isSpanishCa) continue
+              list.push({
+                subject: x.subject.replace(/\n/g, ', '),
+                issuer: x.issuer.replace(/\n/g, ', '),
+                notAfter: new Date(x.validTo).toISOString().slice(0, 10),
+                thumbprint: x.fingerprint.replace(/:/g, ''),
+                hasPrivateKey: true,
+                isSpanishCa
+              })
+            } catch {
+              /* skip malformed cert */
+            }
+          }
+          return { ok: true, data: list }
+        } catch (e) {
+          return { ok: false, error: (e as Error).message || String(e) }
+        }
+      }
       if (process.platform !== 'win32') {
         return { ok: true, data: [] }
       }
@@ -395,6 +433,37 @@ function registerIpc(): void {
           }
         })
         return { ok: true, data: list }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.certOpenAutoFirma,
+    async (_e, bytes: Uint8Array, fileName = 'document.pdf'): Promise<Result<{ launched: boolean; downloadUrl?: string }>> => {
+      const downloadUrl = 'https://firmaelectronica.gob.es/Home/Descargas.html'
+      try {
+        const candidates =
+          process.platform === 'win32'
+            ? [
+                'C:\\Program Files\\AutoFirma\\AutoFirma.exe',
+                'C:\\Program Files (x86)\\AutoFirma\\AutoFirma.exe'
+              ]
+            : process.platform === 'darwin'
+              ? ['/Applications/AutoFirma.app', '/Applications/AutoFirma/AutoFirma.app']
+              : []
+        const found = candidates.find((p) => existsSync(p))
+        if (!found) {
+          return { ok: true, data: { launched: false, downloadUrl } }
+        }
+        const tmpFile = join(tmpdir(), `ues-sign-${randomUUID()}-${basename(fileName).replace(/[^\w.\-]/g, '_')}`)
+        await fs.writeFile(tmpFile, Buffer.from(bytes))
+        if (process.platform === 'darwin') {
+          execFile('open', ['-a', found, tmpFile], () => {})
+        } else {
+          execFile(found, ['-i', tmpFile], { windowsHide: false }, () => {})
+        }
+        return { ok: true, data: { launched: true } }
       } catch (e) {
         return { ok: false, error: (e as Error).message || String(e) }
       }

@@ -10,8 +10,11 @@ export interface LocalCert {
 }
 
 interface Props {
+  bytes?: Uint8Array | null
+  fileName?: string
   onClose: () => void
   onStampCert?: (cert: LocalCert) => void
+  onNotify?: (msg: string) => void
 }
 
 function cnOf(dn: string): string {
@@ -19,10 +22,11 @@ function cnOf(dn: string): string {
   return m ? m[1].trim() : dn
 }
 
-export default function CertModal({ onClose, onStampCert }: Props) {
+export default function CertModal({ bytes, fileName, onClose, onStampCert, onNotify }: Props) {
   const [certs, setCerts] = useState<LocalCert[]>([])
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
+  const [afHint, setAfHint] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -114,9 +118,34 @@ export default function CertModal({ onClose, onStampCert }: Props) {
           </div>
         )}
 
-        <div className="modal-actions" style={{ marginTop: 14 }}>
+        <div className="modal-actions" style={{ marginTop: 14, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          {bytes && (
+            <button
+              type="button"
+              onClick={async () => {
+                setAfHint('')
+                const r = await window.api.openAutoFirma(bytes, fileName || 'document.pdf')
+                if (!r.ok) {
+                  setErr(r.error)
+                } else if (r.data.launched) {
+                  onNotify?.('已启动 AutoFirma，请在其中完成法律效力 PAdES 签名')
+                  onClose()
+                } else {
+                  setAfHint(`未检测到本地 AutoFirma，可前往官网免费下载：${r.data.downloadUrl}`)
+                }
+              }}
+              title="调用西班牙政府官方 AutoFirma 完成具备法律效力的 PAdES 密码学签名"
+            >
+              用 AutoFirma 法律效力签名 (PAdES)…
+            </button>
+          )}
           <button onClick={onClose}>关闭</button>
         </div>
+        {afHint && (
+          <div className="muted" style={{ fontSize: 11.5, marginTop: 8, wordBreak: 'break-all' }}>
+            {afHint}
+          </div>
+        )}
       </div>
     </div>
   )

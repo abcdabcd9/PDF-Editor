@@ -85,6 +85,7 @@ const api: PdfWorkstationApi = {
   listPrinters: () => ipcRenderer.invoke(C.printerList),
   printPdf: (bytes, name, opts) => ipcRenderer.invoke(C.filePrint, bytes, name, opts),
   listCertificates: () => ipcRenderer.invoke(C.certList),
+  openAutoFirma: (bytes, name) => ipcRenderer.invoke(C.certOpenAutoFirma, bytes, name),
   saveDraft: (meta, bytes) => ipcRenderer.invoke(C.draftSave, meta, bytes),
   loadDrafts: () => ipcRenderer.invoke(C.draftLoad),
   clearDraft: (key) => ipcRenderer.invoke(C.draftClear, key),
