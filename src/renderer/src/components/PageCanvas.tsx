@@ -63,16 +63,17 @@ export default function PageCanvas({
       const desiredRatio = fitWidth ? Math.max(dpr, 2) : Math.max(dpr, 1.5)
       const maxRatio = 4096 / Math.max(viewport.width, viewport.height, 1)
       const pixelRatio = Math.max(1, Math.min(desiredRatio, 2.5, maxRatio))
-      const targetW = Math.floor(viewport.width * pixelRatio)
-      const targetH = Math.floor(viewport.height * pixelRatio)
-      // 双缓冲离屏渲染：新帧完全绘制完毕后再一次性贴到可见 canvas 上，彻底消除每次编辑/缩放/撤销的闪白
-      const offscreen = document.createElement('canvas')
-      offscreen.width = targetW
-      offscreen.height = targetH
-      const offCtx = offscreen.getContext('2d')!
+      const canvas = canvasRef.current
+      if (!canvas) return
+      canvas.width = Math.floor(viewport.width * pixelRatio)
+      canvas.height = Math.floor(viewport.height * pixelRatio)
+      canvas.style.width = `${viewport.width}px`
+      canvas.style.height = `${viewport.height}px`
+      setSize({ w: viewport.width, h: viewport.height })
+      const ctx = canvas.getContext('2d')!
       task = page.render({
-        canvas: offscreen,
-        canvasContext: offCtx,
+        canvas,
+        canvasContext: ctx,
         viewport,
         transform: pixelRatio !== 1 ? [pixelRatio, 0, 0, pixelRatio, 0, 0] : undefined
       })
@@ -80,21 +81,7 @@ export default function PageCanvas({
         await task.promise
       } catch {
         /* 取消渲染会抛 RenderingCancelledException，忽略 */
-        return
       }
-      if (cancelled) return
-      const canvas = canvasRef.current
-      if (!canvas) return
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW
-        canvas.height = targetH
-      }
-      canvas.style.width = `${viewport.width}px`
-      canvas.style.height = `${viewport.height}px`
-      const ctx = canvas.getContext('2d')!
-      ctx.clearRect(0, 0, targetW, targetH)
-      ctx.drawImage(offscreen, 0, 0)
-      setSize({ w: viewport.width, h: viewport.height })
     })()
     return () => {
       cancelled = true
