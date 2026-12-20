@@ -59,10 +59,10 @@ export default function PageCanvas({
       const s = fitWidth ? fitWidth / base.width : (scale ?? 1)
       const viewport = page.getViewport({ scale: s })
       const dpr = window.devicePixelRatio || 1
-      // 缩略图使用 1× 即可显著减少大矢量 PDF 的重复光栅化开销；正文按屏幕 DPR 封顶 1.5× 保持清晰与流畅
-      const desiredRatio = fitWidth ? 1 : Math.min(dpr, 1.5)
-      const maxRatio = 3072 / Math.max(viewport.width, viewport.height, 1)
-      const pixelRatio = Math.max(1, Math.min(desiredRatio, maxRatio))
+      // 恢复高清渲染：缩略图至少 2×、正文至少 1.5×（超大嵌入字体已在后端首次自动子集化瘦身）
+      const desiredRatio = fitWidth ? Math.max(dpr, 2) : Math.max(dpr, 1.5)
+      const maxRatio = 4096 / Math.max(viewport.width, viewport.height, 1)
+      const pixelRatio = Math.max(1, Math.min(desiredRatio, 2.5, maxRatio))
       const canvas = canvasRef.current
       if (!canvas) return
       canvas.width = Math.floor(viewport.width * pixelRatio)

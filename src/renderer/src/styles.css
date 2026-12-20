@@ -2841,6 +2841,20 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
+/* 全局修复黑夜模式下原生 <select> 下拉菜单白底白字 */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+:root[data-theme='dark'] select,
+:root[data-theme='dark'] select option {
+  background-color: #1e2430;
+  color: #f1f5f9;
+}
+:root[data-theme='light'] select option {
+  background-color: #ffffff;
+  color: #111827;
+}
+
 /* 画笔颜色与粗细紧凑选择条 */
 .ink-opts {
   display: inline-flex;
@@ -2867,182 +2881,6 @@ input:focus, select:focus, textarea:focus {
 .ink-dot.active {
   border-color: var(--text);
   box-shadow: 0 0 0 1.5px var(--bg-surface-solid) inset;
-}
-
-/* Word 风格「文件」后台页面（FileBackstage） */
-.file-backstage-btn {
-  padding: 5px 14px;
-  border-radius: 7px;
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: #fff;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: filter 140ms ease;
-}
-.file-backstage-btn:hover {
-  filter: brightness(1.08);
-}
-.backstage-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  background: var(--bg-surface-solid);
-  animation: modal-backdrop-in 160ms var(--ease-glass) both;
-}
-.backstage-rail {
-  width: 224px;
-  flex-shrink: 0;
-  background: var(--accent);
-  color: #fff;
-  padding: 20px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.backstage-back {
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-  border-radius: 8px;
-  padding: 8px 12px;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: left;
-  margin-bottom: 12px;
-  cursor: pointer;
-}
-.backstage-back:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
-.backstage-nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.backstage-nav-item {
-  border: 0;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 13.5px;
-  text-align: left;
-  padding: 9px 14px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 120ms ease;
-}
-.backstage-nav-item:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.14);
-}
-.backstage-nav-item.active {
-  background: rgba(255, 255, 255, 0.24);
-  font-weight: 600;
-  color: #fff;
-}
-.backstage-nav-item:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.backstage-sep {
-  height: 1px;
-  background: rgba(255, 255, 255, 0.2);
-  margin: 8px 10px;
-}
-.backstage-main {
-  flex: 1;
-  min-width: 0;
-  padding: 36px 46px;
-  overflow-y: auto;
-  background: var(--bg-canvas);
-}
-.backstage-pane {
-  max-width: 760px;
-}
-.backstage-pane h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--text);
-}
-.backstage-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 22px;
-}
-.backstage-stat-card {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-surface-solid);
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.backstage-stat-card span {
-  font-size: 12px;
-}
-.backstage-stat-card strong {
-  font-size: 16px;
-  color: var(--text);
-}
-.backstage-actions-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.backstage-action-card {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-surface-solid);
-  padding: 16px 18px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  cursor: pointer;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
-}
-.backstage-action-card:hover {
-  border-color: var(--accent-border);
-  box-shadow: var(--shadow-sm);
-}
-.backstage-action-card strong {
-  font-size: 14px;
-  color: var(--text);
-}
-.backstage-action-card span {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.backstage-recent-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.backstage-recent-item {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-surface-solid);
-  padding: 10px 14px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  cursor: pointer;
-}
-.backstage-recent-item:hover {
-  border-color: var(--accent-border);
-}
-.backstage-recent-item strong {
-  font-size: 13px;
-  color: var(--text);
-}
-.backstage-recent-item span {
-  font-size: 11.5px;
-  color: var(--text-muted);
 }
 .text-inline-caret {
   position: absolute;
