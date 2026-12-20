@@ -40,6 +40,7 @@ export default function EditDialogs({
             pageIndex={state.pageIndex}
             x={state.x}
             y={state.y}
+            parsed={parsed ?? null}
             fonts={fonts}
             docFonts={docFonts}
             onCancel={onCancel}
@@ -95,10 +96,31 @@ function Actions({ onCancel }: { onCancel(): void }) {
   )
 }
 
+function findNearestSpan(parsed: ParseTextResult | null, x: number, y: number): TextSpan | null {
+  if (!parsed || parsed.spans.length === 0) return null
+  let best: TextSpan | null = null
+  let bestDist = Infinity
+  for (const s of parsed.spans) {
+    if (!s.text.trim()) continue
+    const cx = (s.bbox[0] + s.bbox[2]) / 2
+    const cy = (s.bbox[1] + s.bbox[3]) / 2
+    // 略微加重垂直距离，优先匹配同一行/上下相邻行文字
+    const dx = cx - x
+    const dy = (cy - y) * 1.6
+    const d = Math.hypot(dx, dy)
+    if (d < bestDist) {
+      bestDist = d
+      best = s
+    }
+  }
+  return bestDist <= 180 ? best : null
+}
+
 function AddTextForm({
   pageIndex,
   x,
   y,
+  parsed,
   fonts,
   docFonts,
   onCancel,
@@ -107,17 +129,26 @@ function AddTextForm({
   pageIndex: number
   x: number
   y: number
+  parsed: ParseTextResult | null
   fonts: SystemFont[]
   docFonts: DocumentFont[]
   onCancel(): void
   onSubmit(p: ElementPayload): void
 }) {
+  const nearest = findNearestSpan(parsed, x, y)
+  const isNearBold = nearest
+    ? Boolean(nearest.flags & 16) || /bold|black|heavy|semibold|demi|\bbd\b/i.test(nearest.font)
+    : false
+  const nearDocFont = nearest
+    ? docFonts.find((df) => df.rawName === nearest.font || df.name === nearest.font)
+    : undefined
+
   const [text, setText] = useState('')
-  const [size, setSize] = useState(14)
-  const [color, setColor] = useState('#1f2328')
-  const [bold, setBold] = useState(false)
+  const [size, setSize] = useState(nearest ? Number(nearest.size.toFixed(1)) : 12)
+  const [color, setColor] = useState(nearest?.color || '#1f2328')
+  const [bold, setBold] = useState(isNearBold)
   const [width, setWidth] = useState(220)
-  const [fontPath, setFontPath] = useState('')
+  const [fontPath, setFontPath] = useState(nearDocFont?.matchedPath || '')
   return (
     <form
       onSubmit={(e) => {
@@ -139,6 +170,12 @@ function AddTextForm({
       }}
     >
       <h3>新增文本框（第 {pageIndex + 1} 页）</h3>
+      {nearest && (
+        <div className="muted" style={{ fontSize: 11.5, marginBottom: 6 }}>
+          已自动识别附近文字样式：{size}pt · {color} · {bold ? '加粗' : '常规'}
+          {nearest.font ? ` · ${nearest.font}` : ''}
+        </div>
+      )}
       <textarea
         rows={3}
         placeholder="输入要插入的文字…"

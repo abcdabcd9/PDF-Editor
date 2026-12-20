@@ -20,6 +20,7 @@ export default function FontPicker({
 }: Props) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
+  const [activeRawName, setActiveRawName] = useState<string>('')
   const wrapRef = useRef<HTMLDivElement>(null)
 
   const selectedName = useMemo(() => {
@@ -42,7 +43,8 @@ export default function FontPicker({
     })
   }, [fonts, q])
 
-  const pick = (path: string): void => {
+  const pick = (path: string, rawName = ''): void => {
+    setActiveRawName(rawName)
     onChange(path)
     setQuery('')
     setOpen(false)
@@ -63,8 +65,8 @@ export default function FontPicker({
           <div className="doc-font-chips">
           <button
             type="button"
-            className={'font-chip' + (!value ? ' active' : '')}
-            onClick={() => pick('')}
+            className={'font-chip' + (!value && !activeRawName ? ' active' : '')}
+            onClick={() => pick('', '')}
             title="自动匹配原字体"
           >
             自动
@@ -73,8 +75,17 @@ export default function FontPicker({
             <button
               key={f.rawName}
               type="button"
-              className={'font-chip' + (value === f.matchedPath ? ' active' : '')}
-              onClick={() => pick(f.matchedPath)}
+              className={
+                'font-chip' +
+                (activeRawName
+                  ? activeRawName === f.rawName
+                    ? ' active'
+                    : ''
+                  : value && value === f.matchedPath && usableDocFonts.filter((x) => x.matchedPath === f.matchedPath).length === 1
+                    ? ' active'
+                    : '')
+              }
+              onClick={() => pick(f.matchedPath, f.rawName)}
               title={`原字体 ${f.name}（${f.pageCount} 页${f.subset ? '·子集' : ''}）→ ${f.matchedName}`}
             >
               {f.name}

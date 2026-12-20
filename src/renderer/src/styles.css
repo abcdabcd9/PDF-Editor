@@ -2570,6 +2570,21 @@ input:focus, select:focus, textarea:focus {
   padding: 2px;
   box-shadow: none;
 }
+.text-ghost-box {
+  position: absolute;
+  pointer-events: none;
+  border: 1.5px dashed var(--accent);
+  border-radius: 6px;
+  background: rgba(0, 113, 227, 0.08);
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  z-index: 6;
+}
+
 .flow-paper-input:focus {
   border: 0;
   box-shadow: none;

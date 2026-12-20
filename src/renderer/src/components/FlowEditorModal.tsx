@@ -4,6 +4,7 @@ import type { FlowBlock, FlowIr, FlowParagraphBlock } from '@shared/ipc'
 interface Props {
   sourceBytes: Uint8Array
   fileName: string
+  focusText?: string
   onClose: () => void
   onApply: (bytes: Uint8Array, pageCount: number) => void
 }
@@ -24,7 +25,7 @@ function makeParagraph(ref?: FlowParagraphBlock): FlowParagraphBlock {
   }
 }
 
-export default function FlowEditorModal({ sourceBytes, fileName, onClose, onApply }: Props) {
+export default function FlowEditorModal({ sourceBytes, fileName, focusText, onClose, onApply }: Props) {
   const [ir, setIr] = useState<FlowIr | null>(null)
   const [loading, setLoading] = useState(true)
   const [rendering, setRendering] = useState(false)
@@ -43,7 +44,24 @@ export default function FlowEditorModal({ sourceBytes, fileName, onClose, onAppl
       const res = await window.api.extractFlowIr(sourceBytes)
       if (!alive) return
       if (!res.ok) setErr(res.error)
-      else setIr(res.data)
+      else {
+        setIr(res.data)
+        const needle = (focusText ?? '').trim().toLowerCase()
+        if (needle) {
+          const hit = res.data.blocks.find(
+            (b) => b.type === 'paragraph' && b.text.toLowerCase().includes(needle)
+          )
+          if (hit) {
+            setActiveId(hit.id)
+            setTimeout(() => {
+              document.querySelector(`[data-flow-id="${hit.id}"]`)?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'center'
+              })
+            }, 80)
+          }
+        }
+      }
       setLoading(false)
     })()
     return () => {
@@ -151,6 +169,7 @@ export default function FlowEditorModal({ sourceBytes, fileName, onClose, onAppl
     return (
       <div
         key={b.id}
+        data-flow-id={b.id}
         className={'flow-doc-block' + (isActive ? ' active' : '')}
         onFocus={() => setActiveId(b.id)}
         onClick={() => setActiveId(b.id)}

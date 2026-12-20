@@ -1850,6 +1850,7 @@ export default function App() {
         <FlowEditorModal
           sourceBytes={bytes}
           fileName={tab.name}
+          focusText={selectedSpans[0]?.text}
           onClose={() => setFlowOpen(false)}
           onApply={(outBytes, pages) => {
             invalidateTabCache(tab.id)

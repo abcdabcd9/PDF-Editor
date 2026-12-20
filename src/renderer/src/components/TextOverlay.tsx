@@ -47,6 +47,7 @@ export default function TextOverlay({
   const [draggingActive, setDraggingActive] = useState(false)
   const [inkPreview, setInkPreview] = useState<[number, number][]>([])
   const [hoverY, setHoverY] = useState<number | null>(null)
+  const [textHover, setTextHover] = useState<{ x: number; y: number } | null>(null)
 
   const getLocalPoint = (clientX: number, clientY: number): { x: number; y: number } => {
     const r = ref.current!.getBoundingClientRect()
@@ -214,6 +215,8 @@ export default function TextOverlay({
   const onMouseMove = (e: React.MouseEvent): void => {
     if (tool === 'shift') {
       setHoverY(getLocalPoint(e.clientX, e.clientY).y)
+    } else if (tool === 'text') {
+      setTextHover(getLocalPoint(e.clientX, e.clientY))
     }
   }
 
@@ -223,8 +226,24 @@ export default function TextOverlay({
       className={'text-overlay tool-' + tool}
       onMouseDown={onMouseDown}
       onMouseMove={onMouseMove}
-      onMouseLeave={() => setHoverY(null)}
+      onMouseLeave={() => {
+        setHoverY(null)
+        setTextHover(null)
+      }}
     >
+      {tool === 'text' && textHover && (
+        <div
+          className="text-ghost-box"
+          style={{
+            left: textHover.x,
+            top: textHover.y,
+            width: Math.max(110, 180 * scale),
+            height: Math.max(24, 28 * scale)
+          }}
+        >
+          <span>在此处插入文字</span>
+        </div>
+      )}
       {tool === 'select' &&
         parsed?.spans.map((s) => {
           const [x0, y0, x1, y1] = s.bbox
