@@ -26,11 +26,11 @@ fileAssociations:
     mimeType: application/pdf
     icon: build/icon.ico
 
-# 开源免费自动更新源（GitHub Releases，替换为你自己的 GitHub 用户名/仓库名即可生效）
+# 开源免费自动更新源（GitHub Releases）
 publish:
   - provider: github
-    owner: YOUR_GITHUB_USER
-    repo: ues-pdf-win
+    owner: abcdabcd9
+    repo: PDF-Editor
     releaseType: release
 
 win:
