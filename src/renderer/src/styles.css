@@ -2412,9 +2412,9 @@ input:focus, select:focus, textarea:focus {
   font-size: 12px;
 }
 
-/* ================= 流式重排编辑器（FlowEditorModal） ================= */
+/* ================= 流式重排编辑器（简洁纸张模式） ================= */
 .flow-modal {
-  width: min(920px, 94vw);
+  width: min(860px, 94vw);
   max-height: 90vh;
   display: flex;
   flex-direction: column;
@@ -2422,13 +2422,29 @@ input:focus, select:focus, textarea:focus {
 }
 .flow-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
 }
-.flow-head h3 {
-  margin: 0;
+.flow-head h3 { margin: 0; }
+.flow-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.flow-head-actions button {
+  padding: 5px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 12px;
+}
+.flow-head-actions button:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
 }
 .flow-meta-pill {
   font-size: 11.5px;
@@ -2455,51 +2471,126 @@ input:focus, select:focus, textarea:focus {
   gap: 4px;
   font-size: 12px;
 }
-.flow-body {
+.flow-paper-scroll {
   flex: 1;
-  min-height: 220px;
-  max-height: 58vh;
+  min-height: 240px;
+  max-height: 60vh;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 4px 4px 6px 2px;
-}
-.flow-block {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 10px 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 12px;
+}
+.flow-paper-sheet {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 28px 34px;
+  border-radius: 10px;
+  background: var(--bg-surface-solid);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.flow-doc-block {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 4px 6px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.flow-doc-block:hover {
   background: var(--bg-subtle);
 }
-.flow-block-img {
-  align-items: flex-start;
+.flow-doc-block.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
-.flow-block-bar {
+.flow-doc-img {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+}
+.flow-float-bar {
+  position: absolute;
+  top: -13px;
+  right: 8px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-surface-solid);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+  z-index: 4;
 }
-.flow-style-controls {
+.flow-doc-block:hover .flow-float-bar,
+.flow-doc-block.active .flow-float-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+.flow-float-bar button {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+.flow-float-bar button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.flow-float-bar button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.flow-float-bar button.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.flow-bar-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border);
+  margin: 0 2px;
+}
+.flow-paper-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  line-height: 1.55;
+  resize: none;
+  padding: 2px;
+  box-shadow: none;
+}
+.flow-paper-input:focus {
+  border: 0;
+  box-shadow: none;
+}
+.flow-style-popover {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 10px;
   flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  font-size: 11.5px;
 }
-.flow-block-actions {
-  display: flex;
+.flow-style-popover label {
+  display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-.flow-idx {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent);
-  min-width: 22px;
+  color: var(--text-muted);
 }
 .flow-num {
   width: 50px;
@@ -2519,21 +2610,6 @@ input:focus, select:focus, textarea:focus {
   background: var(--bg-surface);
   color: var(--text);
 }
-.flow-toggle {
-  width: 24px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-surface);
-  color: var(--text);
-  font-size: 11.5px;
-}
-.flow-toggle.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent);
-}
 .flow-color {
   width: 24px;
   height: 22px;
@@ -2542,16 +2618,4 @@ input:focus, select:focus, textarea:focus {
   border-radius: 5px;
   background: transparent;
   cursor: pointer;
-}
-.flow-textarea {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--bg-surface);
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.5;
-  resize: vertical;
 }
