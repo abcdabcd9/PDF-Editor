@@ -1,7 +1,7 @@
-# PDF编辑器 · PDF Editor for Windows
+# PDF 工具箱 · PDF Toolbox for Windows
 
 <p align="center">
-  <img src="build/icon.png" width="112" alt="PDF编辑器 App Icon" />
+  <img src="build/icon.png" width="112" alt="PDF 工具箱 App Icon" />
 </p>
 
 <p align="center">

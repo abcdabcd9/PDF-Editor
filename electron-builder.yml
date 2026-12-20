@@ -1,5 +1,5 @@
 appId: com.uespdf.win
-productName: PDF编辑器
+productName: PDF 工具箱
 copyright: Copyright © 2026 UES-PDF-WIN
 
 directories:
@@ -21,7 +21,7 @@ extraResources:
 fileAssociations:
   - ext: pdf
     name: PDF 文档
-    description: 使用 PDF编辑器 打开和编辑 PDF 文件
+    description: 使用 PDF 工具箱 打开和编辑 PDF 文件
     role: Editor
     mimeType: application/pdf
     icon: build/pdf-doc.ico
@@ -39,7 +39,7 @@ win:
     - target: nsis
       arch:
         - x64
-  artifactName: '${productName}-安装包-${version}-${arch}.${ext}'
+  artifactName: 'PDF-Editor-Setup-${version}-${arch}.${ext}'
 
 nsis:
   include: build/installer.nsh
@@ -50,4 +50,4 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: PDF编辑器
+  shortcutName: PDF 工具箱

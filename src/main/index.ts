@@ -74,13 +74,13 @@ if (!gotSingleLock) {
 
 function createWindow(): void {
   const iconPath = app.isPackaged
-    ? join(process.resourcesPath, '..', 'PDF编辑器.exe')
+    ? join(process.resourcesPath, '..', 'PDF 工具箱.exe')
     : join(app.getAppPath(), 'build', 'icon.png')
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
     show: false,
-    title: 'PDF编辑器',
+    title: 'PDF 工具箱',
     icon: existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {

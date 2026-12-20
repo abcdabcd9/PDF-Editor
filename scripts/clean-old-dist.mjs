@@ -5,13 +5,14 @@ const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf-8'
 const version = pkg.version
 const distDir = join(process.cwd(), 'dist')
 
-const keepPrefix = `PDF编辑器-安装包-${version}-`
+const keepPrefixes = [`PDF-Editor-Setup-${version}-`, `PDF编辑器-安装包-${version}-`]
 let removed = 0
 
 for (const name of readdirSync(distDir)) {
-  if (!name.startsWith('PDF编辑器-安装包-')) continue
+  const isInstaller = name.startsWith('PDF-Editor-Setup-') || name.startsWith('PDF编辑器-安装包-')
+  if (!isInstaller) continue
   if (!name.endsWith('.exe') && !name.endsWith('.blockmap')) continue
-  if (name.startsWith(keepPrefix)) continue
+  if (keepPrefixes.some((p) => name.startsWith(p))) continue
   try {
     unlinkSync(join(distDir, name))
     console.log(`[clean-old-dist] removed old artifact: ${name}`)

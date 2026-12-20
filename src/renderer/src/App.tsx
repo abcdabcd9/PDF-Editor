@@ -27,7 +27,7 @@ import Dialogs, { type DialogResult, type DialogState } from './components/Dialo
 import InspectorPanel, { type LastEditInfo } from './components/InspectorPanel'
 import EditDialogs, { type EditDialogState } from './components/EditDialogs'
 import P3Dialogs, { type P3DialogState } from './components/P3Dialogs'
-import HomeHub, { type HubToolId } from './components/HomeHub'
+import HomeHub, { type DefaultOpenMode, type HubToolId } from './components/HomeHub'
 import StandaloneToolModal from './components/StandaloneToolModal'
 import FlowEditorModal from './components/FlowEditorModal'
 import type { EditTool } from './components/TextOverlay'
@@ -105,6 +105,33 @@ export default function App() {
     }
   }, [theme])
   const toggleTheme = (): void => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+  const [defaultOpenMode, setDefaultOpenMode] = useState<DefaultOpenMode>(() => {
+    try {
+      return localStorage.getItem('ues-pdf:defaultOpenMode') === 'edit' ? 'edit' : 'read'
+    } catch {
+      return 'read'
+    }
+  })
+  const changeDefaultOpenMode = (m: DefaultOpenMode): void => {
+    setDefaultOpenMode(m)
+    try {
+      localStorage.setItem('ues-pdf:defaultOpenMode', m)
+    } catch {
+      /* ignore */
+    }
+  }
+  const applyOpenMode = (override?: 'read' | 'edit'): void => {
+    const target = override ?? defaultOpenMode
+    setMode('编辑')
+    if (target === 'read') {
+      setEditTool('pan')
+      setShowInspector(false)
+    } else {
+      setEditTool('select')
+      setShowInspector(true)
+    }
+    setView('editor')
+  }
 
   const [view, setView] = useState<'home' | 'editor'>('home')
   const [activeHubTool, setActiveHubTool] = useState<HubToolId | null>(null)
@@ -193,16 +220,14 @@ export default function App() {
     const offExternal = window.api.onExternalOpenFiles((paths) => {
       void (async () => {
         for (const p of paths) await openPath(p)
-        setMode('编辑')
-        setView('editor')
+        applyOpenMode()
       })()
     })
     void window.api.consumePendingOpenFiles().then((paths) => {
       if (paths.length > 0) {
         void (async () => {
           for (const p of paths) await openPath(p)
-          setMode('编辑')
-          setView('editor')
+          applyOpenMode()
         })()
       }
     })
@@ -996,6 +1021,8 @@ export default function App() {
         <HomeHub
           theme={theme}
           onToggleTheme={toggleTheme}
+          defaultOpenMode={defaultOpenMode}
+          onChangeDefaultOpenMode={changeDefaultOpenMode}
           updateStatus={updateStatus}
           onCheckUpdate={() => void window.api.checkForUpdates()}
           onDownloadUpdate={() => void window.api.downloadUpdate()}
@@ -1007,13 +1034,13 @@ export default function App() {
           onOpenEditor={() => void handleSelectHubTool('edit-pdf')}
           onBackToEditor={() => setView('editor')}
           onOpenRecent={(p) => {
-            void openPath(p).then(() => setView('editor'))
+            void openPath(p).then(() => applyOpenMode())
           }}
           onClearRecent={() => void window.api.recentClear().then(() => setRecent([]))}
           onDropFiles={(paths) => {
             void (async () => {
               for (const p of paths) await openPath(p)
-              setView('editor')
+              applyOpenMode()
             })()
           }}
           onSelectTool={(id) => void handleSelectHubTool(id)}

@@ -437,9 +437,13 @@ export const HUB_TOOLS: HubToolDef[] = [
   }
 ]
 
+export type DefaultOpenMode = 'read' | 'edit'
+
 interface Props {
   theme: 'light' | 'dark'
   onToggleTheme: () => void
+  defaultOpenMode: DefaultOpenMode
+  onChangeDefaultOpenMode: (m: DefaultOpenMode) => void
   updateStatus?: UpdateStatus
   onCheckUpdate?: () => void
   onDownloadUpdate?: () => void
@@ -459,6 +463,8 @@ interface Props {
 export default function HomeHub({
   theme,
   onToggleTheme,
+  defaultOpenMode,
+  onChangeDefaultOpenMode,
   updateStatus,
   onCheckUpdate,
   onDownloadUpdate,
@@ -477,6 +483,7 @@ export default function HomeHub({
   const [category, setCategory] = useState<HubCategoryId>('home')
   const [query, setQuery] = useState('')
   const [dragOver, setDragOver] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [usage, setUsage] = useState<Record<string, number>>(() => loadUsage())
 
   const handleToolClick = (toolId: HubToolId): void => {
@@ -559,7 +566,7 @@ export default function HomeHub({
       <aside className="hub-rail">
         <div className="hub-brand">
           <span className="hub-brand-mark" aria-hidden="true" />
-          <strong className="hub-brand-name">PDF编辑器</strong>
+          <strong className="hub-brand-name">PDF 工具箱</strong>
         </div>
 
         <nav className="hub-nav">
@@ -605,6 +612,13 @@ export default function HomeHub({
                         : '检查更新'}
             </button>
           )}
+          <button
+            className="hub-update-btn"
+            onClick={() => setSettingsOpen(true)}
+            title="自定义默认打开模式与外观"
+          >
+            设置（默认：{defaultOpenMode === 'read' ? '阅读模式' : '编辑模式'}）
+          </button>
           <div className="hub-rail-meta">
             <div className="hub-engine-status">
               <span className={'status-dot ' + (sidecar?.state ?? '')} />
@@ -758,6 +772,56 @@ export default function HomeHub({
       </div>
 
       {dragOver && <div className="drop-overlay">释放以打开 PDF 进入编辑</div>}
+      {settingsOpen && (
+        <div className="modal-backdrop" onMouseDown={() => setSettingsOpen(false)}>
+          <div className="modal" style={{ width: 'min(420px, 92vw)' }} onMouseDown={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>偏好设置</h3>
+            <div className="tool-fields" style={{ gap: 12 }}>
+              <div className="field">
+                <span>双击 PDF / 打开最近文件时的默认模式</span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+                  <label className="field-check">
+                    <input
+                      type="radio"
+                      name="defaultOpenMode"
+                      checked={defaultOpenMode === 'read'}
+                      onChange={() => onChangeDefaultOpenMode('read')}
+                    />
+                    <span>
+                      <strong>阅读模式</strong>（推荐，默认抓手浏览并收起属性栏，避免误改文字）
+                    </span>
+                  </label>
+                  <label className="field-check">
+                    <input
+                      type="radio"
+                      name="defaultOpenMode"
+                      checked={defaultOpenMode === 'edit'}
+                      onChange={() => onChangeDefaultOpenMode('edit')}
+                    />
+                    <span>
+                      <strong>编辑模式</strong>（直接启用选择/改字工具并展开属性栏）
+                    </span>
+                  </label>
+                </div>
+              </div>
+              <div className="field">
+                <span>外观主题</span>
+                <div style={{ marginTop: 6 }}>
+                  <button type="button" className="theme-toggle-btn" onClick={onToggleTheme}>
+                    {theme === 'dark' ? <SunIcon size={13} /> : <MoonIcon size={13} />}
+                    <span>当前：{theme === 'dark' ? '黑夜模式' : '浅色模式'}（点击切换）</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button className="primary" onClick={() => setSettingsOpen(false)}>
+                完成
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
