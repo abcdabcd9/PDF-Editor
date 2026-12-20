@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { modKeyLabel } from '../platform'
 import type { PdfMetadata, PreprocessOptions, SecurityOptions } from '@shared/ipc'
 
 export type P3DialogState =
@@ -96,7 +97,7 @@ function OcrForm({
     >
       <h3>本地 OCR 文字识别（RapidOCR · 离线零成本）</h3>
       <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-        识别扫描件文字并叠加不可见可检索/可编辑文本层，识别后可直接用 Ctrl+F 搜索或切到编辑模式改字。
+        识别扫描件文字并叠加不可见可检索/可编辑文本层，识别后可直接用 {modKeyLabel()}F 搜索或切到编辑模式改字。
       </p>
       <label>
         <input type="radio" checked={scope === 'current'} onChange={() => setScope('current')} />

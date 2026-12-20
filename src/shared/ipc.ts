@@ -53,6 +53,9 @@ export const IpcChannels = {
   filePrint: 'file:print',
   printerList: 'printer:list',
   certList: 'cert:list',
+  draftSave: 'draft:save',
+  draftLoad: 'draft:load',
+  draftClear: 'draft:clear',
   fileOverwrite: 'file:overwrite',
   recentList: 'recent:list',
   recentClear: 'recent:clear',
@@ -532,6 +535,12 @@ export interface PdfWorkstationApi {
   ): Promise<Result<boolean>>
   /** 枚举 Windows 个人证书存储区中的电子证书（含西班牙 FNMT/ACCV/DNIe） */
   listCertificates(): Promise<Result<{ subject: string; issuer: string; notAfter: string; thumbprint: string; hasPrivateKey: boolean; isSpanishCa: boolean }[]>>
+  /** 静默保存未保存草稿（防抖自动恢复，无退出弹窗） */
+  saveDraft(meta: { key: string; name: string; path: string | null }, bytes: Uint8Array): Promise<Result<boolean>>
+  /** 读取上次未保存的草稿列表 */
+  loadDrafts(): Promise<Result<{ key: string; name: string; path: string | null; savedAt: number; bytes: Uint8Array }[]>>
+  /** 保存后清除对应草稿 */
+  clearDraft(key: string): Promise<void>
   /** 覆盖原文件：主进程弹出二次确认；用户拒绝返回 data=false */
   overwrite(path: string, bytes: Uint8Array): Promise<Result<boolean>>
   recentList(): Promise<string[]>

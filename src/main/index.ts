@@ -353,20 +353,18 @@ function registerIpc(): void {
       }
     }
   )
-  ipcMain.handle(
-    IpcChannels.certList,
-    async (): Promise<
-      Result<
-        {
-          subject: string
-          issuer: string
-          notAfter: string
-          thumbprint: string
-          hasPrivateKey: boolean
-          isSpanishCa: boolean
-        }[]
-      >
-    > => {
+  ipcMain.handle(IpcChannels.certList, async (): Promise<
+    Result<
+      {
+        subject: string
+        issuer: string
+        notAfter: string
+        thumbprint: string
+        hasPrivateKey: boolean
+        isSpanishCa: boolean
+      }[]
+    >
+  > => {
       if (process.platform !== 'win32') {
         return { ok: true, data: [] }
       }
@@ -402,6 +400,74 @@ function registerIpc(): void {
       }
     }
   )
+  // 防抖草稿自动保存与恢复（退出时无弹窗，下次启动自动无损恢复未保存修改）
+  const draftsDir = () => join(app.getPath('userData'), 'drafts')
+  const safeDraftId = (key: string) => key.replace(/[^a-zA-Z0-9_-]/g, '_').slice(-80)
+  ipcMain.handle(
+    IpcChannels.draftSave,
+    async (_e, meta: { key: string; name: string; path: string | null }, bytes: Uint8Array): Promise<Result<boolean>> => {
+      try {
+        const dir = draftsDir()
+        await fs.mkdir(dir, { recursive: true })
+        const id = safeDraftId(meta.key)
+        await fs.writeFile(join(dir, `${id}.pdf`), Buffer.from(bytes))
+        await fs.writeFile(
+          join(dir, `${id}.json`),
+          JSON.stringify({ key: meta.key, name: meta.name, path: meta.path, savedAt: Date.now() }),
+          'utf8'
+        )
+        return { ok: true, data: true }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(
+    IpcChannels.draftLoad,
+    async (): Promise<
+      Result<{ key: string; name: string; path: string | null; savedAt: number; bytes: Uint8Array }[]>
+    > => {
+      try {
+        const dir = draftsDir()
+        if (!existsSync(dir)) return { ok: true, data: [] }
+        const files = await fs.readdir(dir)
+        const out: { key: string; name: string; path: string | null; savedAt: number; bytes: Uint8Array }[] = []
+        for (const f of files) {
+          if (!f.endsWith('.json')) continue
+          const id = f.slice(0, -5)
+          const pdfPath = join(dir, `${id}.pdf`)
+          if (!existsSync(pdfPath)) continue
+          try {
+            const meta = JSON.parse(await fs.readFile(join(dir, f), 'utf8'))
+            const buf = await fs.readFile(pdfPath)
+            out.push({
+              key: String(meta.key || id),
+              name: String(meta.name || 'document.pdf'),
+              path: meta.path ?? null,
+              savedAt: Number(meta.savedAt || 0),
+              bytes: new Uint8Array(buf)
+            })
+          } catch {
+            /* skip corrupted draft */
+          }
+        }
+        out.sort((a, b) => b.savedAt - a.savedAt)
+        return { ok: true, data: out }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+  ipcMain.handle(IpcChannels.draftClear, async (_e, key: string): Promise<void> => {
+    try {
+      const dir = draftsDir()
+      const id = safeDraftId(key)
+      await fs.unlink(join(dir, `${id}.pdf`)).catch(() => {})
+      await fs.unlink(join(dir, `${id}.json`)).catch(() => {})
+    } catch {
+      /* ignore */
+    }
+  })
   ipcMain.handle(
     IpcChannels.convertToPdf,
     async (_e, extensions?: string[]): Promise<Result<OpenedFile | null>> => {

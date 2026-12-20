@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { DocumentFont, ElementPayload, ParseTextResult, SystemFont, TextSpan } from '@shared/ipc'
 import FontPicker from './FontPicker'
 import { ChevronDownIcon } from './Icons'
+import { modKeyLabel } from '../platform'
 
 export type EditDialogState =
   | null
@@ -572,7 +573,7 @@ function ShiftContentForm({
         </div>
       )}
       <p className="muted" style={{ margin: '0 0 6px 0', fontSize: 12 }}>
-        跨页自动流式分页属重排版引擎能力（建议 P3 走 LibreOffice 转 Word 重排后再转回 PDF）。此处默认增高页面以避免裁切底部，可随时 Ctrl+Z 撤销。
+        跨页自动流式分页属重排版引擎能力（建议 P3 走 LibreOffice 转 Word 重排后再转回 PDF）。此处默认增高页面以避免裁切底部，可随时 {modKeyLabel()}Z 撤销。
       </p>
       <div className="field-row">
         <label>

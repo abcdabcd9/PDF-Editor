@@ -36,6 +36,7 @@ import PrintModal from './components/PrintModal'
 import StampLibraryModal from './components/StampLibraryModal'
 import AnnotationsModal from './components/AnnotationsModal'
 import MacroModal, { type MacroRecipe } from './components/MacroModal'
+import { modKeyLabel, fmtShortcut } from './platform'
 import type { EditTool } from './components/TextOverlay'
 import {
   CompressIcon,
@@ -292,6 +293,32 @@ export default function App() {
     const timer = window.setTimeout(() => setNotice(null), ms)
     return () => window.clearTimeout(timer)
   }, [notice])
+  // 静默防抖草稿自动保存：修改后 1s 自动落盘，退出无需弹窗，下次启动自动无损恢复
+  useEffect(() => {
+    if (!tab || !bytes) return
+    const draftKey = tab.path || tab.name || tab.id
+    if (!isDirty(tab)) {
+      void window.api.clearDraft(draftKey)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      void window.api.saveDraft({ key: draftKey, name: tab.name, path: tab.path }, bytes)
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [tab?.id, tab?.index, tab?.savedIndex, tab?.path, tab?.name, bytes])
+  // 启动时自动恢复上次未保存的草稿（仅执行一次）
+  const draftRestoredRef = useRef(false)
+  useEffect(() => {
+    if (draftRestoredRef.current) return
+    draftRestoredRef.current = true
+    void window.api.loadDrafts().then((r) => {
+      if (!r.ok || r.data.length === 0) return
+      const latest = r.data[0]
+      dispatch({ type: 'open', tab: makeTab(latest.name, latest.path, latest.bytes, false) })
+      setView('editor')
+      info(`已自动恢复上次未保存的修改：${latest.name}`)
+    })
+  }, [])
   useEffect(() => {
     const onPrintKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
@@ -537,7 +564,7 @@ export default function App() {
       if (!out) return
       invalidateTabCache(tab.id)
       dispatch({ type: 'push', id: tab.id, bytes: out })
-      info('已永久涂黑脱敏（保存前可 Ctrl+Z 撤销）')
+      info(`已永久涂黑脱敏（保存前可 ${modKeyLabel()}Z 撤销）`)
     })
 
   const handleSecurity = (opts: SecurityOptions): Promise<void> =>
@@ -1203,7 +1230,7 @@ export default function App() {
             </button>
           </div>
         ))}
-        <button className="doc-tab-new" onClick={openDialog} title="打开 PDF（Ctrl+O）">
+        <button className="doc-tab-new" onClick={openDialog} title={`打开 PDF（${modKeyLabel()}O）`}>
           <ZoomInIcon size={14} />
         </button>
       </div>
@@ -1215,7 +1242,7 @@ export default function App() {
               className="primary icon-btn qat-save"
               onClick={saveDirect}
               disabled={disabled || !hasDoc}
-              title="保存（Ctrl+S）；未保存过的新文档会弹出另存框"
+              title={`保存（${modKeyLabel()}S）；未保存过的新文档会弹出另存框`}
             >
               <SaveIcon />
               <span>保存</span>
@@ -1225,7 +1252,7 @@ export default function App() {
               className="icon-only"
               onClick={undo}
               disabled={disabled || !tab || tab.index === 0}
-              title="撤销（Ctrl+Z）"
+              title={`撤销（${modKeyLabel()}Z）`}
             >
               <UndoIcon />
             </button>
@@ -1233,7 +1260,7 @@ export default function App() {
               className="icon-only"
               onClick={redo}
               disabled={disabled || !tab || tab.index >= tab.history.length - 1}
-              title="重做（Ctrl+Y）"
+              title={`重做（${modKeyLabel()}Y）`}
             >
               <RedoIcon />
             </button>
@@ -1257,7 +1284,7 @@ export default function App() {
                 </option>
               ))}
             </select>
-            <button className="icon-btn" onClick={saveCopy} disabled={disabled || !hasDoc} title="另存为副本（Ctrl+Shift+S）">
+            <button className="icon-btn" onClick={saveCopy} disabled={disabled || !hasDoc} title={`另存为副本（${fmtShortcut('Ctrl+Shift+S')}）`}>
               <CopyIcon />
               <span>另存为副本</span>
             </button>
@@ -1300,7 +1327,7 @@ export default function App() {
                 setTimeout(() => searchInputRef.current?.focus(), 0)
               }}
               disabled={!hasDoc || sidecar?.state !== 'running'}
-              title="查找文本（Ctrl+F）"
+              title={`查找文本（${modKeyLabel()}F）`}
             >
               <SearchIcon />
               <span>查找</span>
@@ -1588,7 +1615,7 @@ export default function App() {
                 </button>
                 {redactMode && (
                   <span className="muted" style={{ fontSize: 11, marginLeft: 4 }}>
-                    在页面拖拽矩形将永久销毁框内文字与像素（保存前可 Ctrl+Z 撤销）
+                    在页面拖拽矩形将永久销毁框内文字与像素（保存前可 {modKeyLabel()}Z 撤销）
                   </span>
                 )}
               </>
@@ -1633,7 +1660,7 @@ export default function App() {
                   className="icon-btn"
                   onClick={() => setPrintOpen(true)}
                   disabled={disabled || !hasDoc}
-                  title="打印当前 PDF（支持单面/双面打印，快捷键 Ctrl+P）"
+                  title={`打印当前 PDF（支持单面/双面打印，快捷键 ${modKeyLabel()}P）`}
                 >
                   <span>打印…</span>
                 </button>
@@ -1792,7 +1819,7 @@ export default function App() {
         ) : (
           <div className="welcome">
             <h2>{tab && !docError ? '加载中…' : '打开 PDF 开始'}</h2>
-            <p className="muted">将 PDF 文件拖入窗口，或点击“打开”（Ctrl+O）</p>
+            <p className="muted">将 PDF 文件拖入窗口，或点击“打开”（{modKeyLabel()}O）</p>
             <button className="primary" onClick={openDialog}>
               打开 PDF…
             </button>
@@ -2012,7 +2039,7 @@ export default function App() {
           onApply={(outBytes, pages) => {
             invalidateTabCache(tab.id)
             dispatch({ type: 'push', id: tab.id, bytes: outBytes })
-            info(`已应用流式重排（共 ${pages} 页，可按 Ctrl+Z 撤销）`)
+            info(`已应用流式重排（共 ${pages} 页，可按 ${modKeyLabel()}Z 撤销）`)
           }}
         />
       )}
@@ -2100,7 +2127,7 @@ export default function App() {
             }
             invalidateTabCache(tab.id)
             dispatch({ type: 'push', id: tab.id, bytes: cur })
-            info(`配方「${recipe.name}」执行完成（可按 Ctrl+Z 撤销）`)
+            info(`配方「${recipe.name}」执行完成（可按 ${modKeyLabel()}Z 撤销）`)
           }}
         />
       )}
