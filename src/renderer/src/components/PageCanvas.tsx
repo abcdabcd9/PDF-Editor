@@ -41,6 +41,10 @@ export default function PageCanvas({
   }, [])
 
   useEffect(() => {
+    setSize(null)
+  }, [doc, pageIndex])
+
+  useEffect(() => {
     // 文档切换（如撤销/重做）时先清空旧像素，避免离屏页面残留水印或旧内容
     if (!visible) {
       const c = canvasRef.current

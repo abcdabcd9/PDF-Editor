@@ -4,6 +4,7 @@ import { MoonIcon, SunIcon } from './Icons'
 import { fmtShortcut } from '../platform'
 
 export type DefaultOpenMode = 'read' | 'edit'
+export type PanModifier = 'ctrl' | 'alt' | 'shift' | 'space'
 export type ShortcutAction = 'save' | 'saveAs' | 'open' | 'undo' | 'redo' | 'search' | 'home'
 
 export interface AppSettings {
@@ -16,6 +17,8 @@ export interface AppSettings {
   defaultCompressLevel: 'low' | 'medium' | 'high'
   density: 'comfortable' | 'compact'
   autoCheckUpdate: boolean
+  panModifier: PanModifier
+  panWithMiddleClick: boolean
   shortcuts: Record<ShortcutAction, string>
 }
 
@@ -39,6 +42,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultCompressLevel: 'medium',
   density: 'comfortable',
   autoCheckUpdate: true,
+  panModifier: 'ctrl',
+  panWithMiddleClick: true,
   shortcuts: { ...DEFAULT_SHORTCUTS }
 }
 
@@ -318,10 +323,44 @@ export default function SettingsModal({
                 <button
                   type="button"
                   className="link"
-                  onClick={() => onChangeSettings({ shortcuts: { ...DEFAULT_SHORTCUTS } })}
+                  onClick={() =>
+                    onChangeSettings({
+                      panModifier: DEFAULT_SETTINGS.panModifier,
+                      panWithMiddleClick: DEFAULT_SETTINGS.panWithMiddleClick,
+                      shortcuts: { ...DEFAULT_SHORTCUTS }
+                    })
+                  }
                 >
                   恢复默认
                 </button>
+              </div>
+              <div className="settings-card">
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <strong>抓手拖动画幅（组合键）</strong>
+                    <span>在选择模式下按住此键 + 鼠标左键即可拖动 PDF 画幅</span>
+                  </div>
+                  <select
+                    value={settings.panModifier}
+                    onChange={(e) => onChangeSettings({ panModifier: e.target.value as PanModifier })}
+                  >
+                    <option value="ctrl">Ctrl + 左键拖动（默认）</option>
+                    <option value="alt">Alt + 左键拖动</option>
+                    <option value="shift">Shift + 左键拖动</option>
+                    <option value="space">Space（空格）+ 左键拖动</option>
+                  </select>
+                </div>
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <strong>鼠标中键拖动画幅</strong>
+                    <span>在任何模式下按住鼠标滚轮中键即可拖动画幅</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.panWithMiddleClick}
+                    onChange={(e) => onChangeSettings({ panWithMiddleClick: e.target.checked })}
+                  />
+                </div>
               </div>
               <div className="settings-card">
                 {(Object.keys(DEFAULT_SHORTCUTS) as ShortcutAction[]).map((act) => (

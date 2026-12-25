@@ -5,6 +5,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
+export { TextLayer } from 'pdfjs-dist'
 export type { PDFDocumentProxy }
 
 /** 加载 PDF 字节为 pdf.js 文档；bytes 变化时自动销毁旧文档 */

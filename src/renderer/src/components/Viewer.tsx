@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import PageCanvas from './PageCanvas'
+import PdfTextLayer from './PdfTextLayer'
 import TextOverlay, { type EditTool } from './TextOverlay'
 import NoteBubbleLayer from './NoteBubbleLayer'
 import type { PDFDocumentProxy } from '../pdf'
 import type { ParseTextResult, SearchMatch } from '@shared/ipc'
+import type { PanModifier } from './SettingsModal'
 
 interface Props {
   doc: PDFDocumentProxy
@@ -24,6 +26,8 @@ interface Props {
   inkWidth?: number
   viewMode?: 'continuous' | 'dual'
   currentPage?: number
+  panModifier?: PanModifier
+  panWithMiddleClick?: boolean
   onSelectSpans?(pageIndex: number, ids: string[], add: boolean): void
   onPlaceText?(pageIndex: number, x: number, y: number): void
   onPlaceNote?(pageIndex: number, x: number, y: number): void
@@ -32,6 +36,20 @@ interface Props {
   onInk?(pageIndex: number, points: [number, number][]): void
   onShiftAt?(pageIndex: number, y: number): void
   onMoveSpans?(pageIndex: number, spans: import('@shared/ipc').TextSpan[], dx: number, dy: number): void
+  onDeleteHighlight?(pageIndex: number, x: number, y: number): void
+  onContextMenuSpans?(
+    pageIndex: number,
+    info: {
+      clientX: number
+      clientY: number
+      pdfX: number
+      pdfY: number
+      spanId?: string
+      selectedText?: string
+      selectedBboxes?: [number, number, number, number][]
+      hitHighlight?: { x: number; y: number }
+    }
+  ): void
   searchMatches?: SearchMatch[]
   activeMatchIndex?: number
 }
@@ -53,6 +71,8 @@ export default function Viewer({
   inkColor,
   inkWidth,
   viewMode = 'continuous',
+  panModifier = 'ctrl',
+  panWithMiddleClick = true,
   onSelectSpans,
   onPlaceText,
   onPlaceNote,
@@ -61,33 +81,52 @@ export default function Viewer({
   onInk,
   onShiftAt,
   onMoveSpans,
+  onDeleteHighlight,
+  onContextMenuSpans,
   searchMatches,
   activeMatchIndex
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const panState = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   const [panning, setPanning] = useState(false)
-  const [spaceDown, setSpaceDown] = useState(false)
+  const [panKeyDown, setPanKeyDown] = useState(false)
   const [base, setBase] = useState<{ w: number; h: number }>({ w: 595, h: 842 })
 
-  const canPanWithLeft = !editMode || editTool === 'pan' || spaceDown
+  const showTextLayer = !editMode || editTool === 'select'
+  const showGrabCursor = editTool === 'pan' || panKeyDown
 
   useEffect(() => {
+    const matchesKey = (e: KeyboardEvent): boolean => {
+      if (panModifier === 'ctrl') return e.key === 'Control' || e.ctrlKey || e.metaKey
+      if (panModifier === 'alt') return e.key === 'Alt' || e.altKey
+      if (panModifier === 'shift') return e.key === 'Shift' || e.shiftKey
+      return e.code === 'Space'
+    }
     const down = (e: KeyboardEvent): void => {
-      if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) {
-        setSpaceDown(true)
-      }
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) return
+      if (matchesKey(e)) setPanKeyDown(true)
     }
     const up = (e: KeyboardEvent): void => {
-      if (e.code === 'Space') setSpaceDown(false)
+      if (panModifier === 'ctrl' && (e.key === 'Control' || e.key === 'Meta' || (!e.ctrlKey && !e.metaKey))) {
+        setPanKeyDown(false)
+      } else if (panModifier === 'alt' && (e.key === 'Alt' || !e.altKey)) {
+        setPanKeyDown(false)
+      } else if (panModifier === 'shift' && (e.key === 'Shift' || !e.shiftKey)) {
+        setPanKeyDown(false)
+      } else if (panModifier === 'space' && e.code === 'Space') {
+        setPanKeyDown(false)
+      }
     }
+    const onBlur = (): void => setPanKeyDown(false)
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', onBlur)
     }
-  }, [])
+  }, [panModifier])
 
   // Ctrl + 鼠标滚轮放大缩小（必须 passive: false 才能阻止浏览器默认缩放）
   const wheelZoomRef = useRef(onWheelZoom)
@@ -130,10 +169,16 @@ export default function Viewer({
   const onPanStart = (e: React.MouseEvent): void => {
     const el = scroller.current
     if (!el) return
-    const isMiddle = e.button === 1
-    const isLeftPan = e.button === 0 && canPanWithLeft
+    const isMiddle = e.button === 1 && panWithMiddleClick
+    const modPressed =
+      (panModifier === 'ctrl' && (e.ctrlKey || e.metaKey)) ||
+      (panModifier === 'alt' && e.altKey) ||
+      (panModifier === 'shift' && e.shiftKey) ||
+      (panModifier === 'space' && panKeyDown)
+    const isLeftPan = e.button === 0 && (editTool === 'pan' || modPressed)
     if (!isMiddle && !isLeftPan) return
     e.preventDefault()
+    window.getSelection()?.removeAllRanges()
     panState.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }
     setPanning(true)
   }
@@ -175,7 +220,7 @@ export default function Viewer({
     <div
       className={
         'viewer' +
-        (canPanWithLeft ? ' can-pan' : '') +
+        (showGrabCursor ? ' can-pan' : '') +
         (panning ? ' panning' : '') +
         (viewMode === 'dual' ? ' mode-dual' : '')
       }
@@ -210,7 +255,21 @@ export default function Viewer({
         const overlay = (
           <>
             {searchLayer}
-            {editMode && onSelectSpans ? (
+            {showTextLayer ? (
+              <PdfTextLayer
+                doc={doc}
+                pageIndex={i}
+                scale={scale}
+                active={showTextLayer}
+                onDeleteHighlight={
+                  onDeleteHighlight ? (x, y) => onDeleteHighlight(i, x, y) : undefined
+                }
+                onContextMenuSelection={
+                  onContextMenuSpans ? (info) => onContextMenuSpans(i, info) : undefined
+                }
+              />
+            ) : null}
+            {editMode && onSelectSpans && editTool !== 'select' ? (
               <TextOverlay
                 parsed={parsed}
                 scale={scale}

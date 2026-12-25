@@ -239,8 +239,16 @@ export type ElementPayload =
       type: 'highlight'
       pageIndex: number
       bbox: [number, number, number, number]
+      /** 可选：多行选区合并为单个标准 PDF Highlight 批注，防止重叠加深 */
+      bboxes?: [number, number, number, number][]
       color: string
       opacity: number
+    }
+  | {
+      type: 'deleteHighlight'
+      pageIndex: number
+      x: number
+      y: number
     }
   | {
       type: 'note'

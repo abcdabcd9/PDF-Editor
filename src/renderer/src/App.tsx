@@ -61,6 +61,7 @@ import {
   InfoIcon,
   LockIcon,
   MergeIcon,
+  MoveIcon,
   NoteIcon,
   PenIcon,
   RedactIcon,
@@ -89,6 +90,85 @@ const MODE_HINTS: Record<WorkMode, string> = {
   转换: '',
   OCR与脱敏: '',
   安全与导出: ''
+}
+
+/** 按阅读顺序（先按行 y，再按列 x）拼接选中文字 */
+function formatSpansAsText(spans: TextSpan[]): string {
+  if (spans.length === 0) return ''
+  const sorted = [...spans].sort((a, b) => {
+    const ay = (a.bbox[1] + a.bbox[3]) / 2
+    const by = (b.bbox[1] + b.bbox[3]) / 2
+    const tol = Math.max(4, Math.min(a.bbox[3] - a.bbox[1], b.bbox[3] - b.bbox[1]) * 0.5)
+    if (Math.abs(ay - by) > tol) return ay - by
+    return a.bbox[0] - b.bbox[0]
+  })
+  const lines: TextSpan[][] = []
+  for (const s of sorted) {
+    const lastLine = lines[lines.length - 1]
+    if (!lastLine) {
+      lines.push([s])
+      continue
+    }
+    const ref = lastLine[lastLine.length - 1]
+    const ay = (ref.bbox[1] + ref.bbox[3]) / 2
+    const by = (s.bbox[1] + s.bbox[3]) / 2
+    const tol = Math.max(4, Math.min(ref.bbox[3] - ref.bbox[1], s.bbox[3] - s.bbox[1]) * 0.5)
+    if (Math.abs(ay - by) <= tol) lastLine.push(s)
+    else lines.push([s])
+  }
+  return lines
+    .map((line) => {
+      line.sort((a, b) => a.bbox[0] - b.bbox[0])
+      let out = ''
+      for (let i = 0; i < line.length; i++) {
+        const cur = line[i]
+        if (i > 0) {
+          const prev = line[i - 1]
+          const gap = cur.bbox[0] - prev.bbox[2]
+          const threshold = Math.max(2, Math.min(prev.size || 10, cur.size || 10) * 0.35)
+          if (gap > threshold && !/\s$/.test(out) && !/^\s/.test(cur.text)) {
+            out += ' '
+          }
+        }
+        out += cur.text
+      }
+      return out
+    })
+    .join('\n')
+}
+
+/** 按行合并选中文本的包围盒，避免跨行高光把整片空白涂色 */
+function mergeSpansToLineBboxes(spans: TextSpan[]): [number, number, number, number][] {
+  if (spans.length === 0) return []
+  const sorted = [...spans].sort((a, b) => {
+    const ay = (a.bbox[1] + a.bbox[3]) / 2
+    const by = (b.bbox[1] + b.bbox[3]) / 2
+    const tol = Math.max(4, Math.min(a.bbox[3] - a.bbox[1], b.bbox[3] - b.bbox[1]) * 0.5)
+    if (Math.abs(ay - by) > tol) return ay - by
+    return a.bbox[0] - b.bbox[0]
+  })
+  const boxes: [number, number, number, number][] = []
+  for (const s of sorted) {
+    const [x0, y0, x1, y1] = s.bbox
+    const last = boxes[boxes.length - 1]
+    if (!last) {
+      boxes.push([x0, y0, x1, y1])
+      continue
+    }
+    const ay = (last[1] + last[3]) / 2
+    const by = (y0 + y1) / 2
+    const tol = Math.max(4, Math.min(last[3] - last[1], y1 - y0) * 0.5)
+    const gap = x0 - last[2]
+    if (Math.abs(ay - by) <= tol && gap < 18) {
+      last[0] = Math.min(last[0], x0)
+      last[1] = Math.min(last[1], y0)
+      last[2] = Math.max(last[2], x1)
+      last[3] = Math.max(last[3], y1)
+    } else {
+      boxes.push([x0, y0, x1, y1])
+    }
+  }
+  return boxes
 }
 
 const stem = (name: string): string => name.replace(/\.pdf$/i, '')
@@ -161,7 +241,7 @@ export default function App() {
     setScale(settings.defaultZoom)
     setShowSidebar(settings.showSidebarByDefault)
     if (target === 'read') {
-      setEditTool('pan')
+      setEditTool('select')
       setShowInspector(false)
     } else {
       setEditTool('select')
@@ -208,6 +288,17 @@ export default function App() {
     byPage: {}
   })
   const [editTool, setEditTool] = useState<EditTool>('select')
+  const [textMenu, setTextMenu] = useState<{
+    clientX: number
+    clientY: number
+    pageIndex: number
+    pdfX: number
+    pdfY: number
+    spans: TextSpan[]
+    selectedText?: string
+    selectedBboxes?: [number, number, number, number][]
+    hitHighlight?: { x: number; y: number }
+  } | null>(null)
   const [editDialog, setEditDialog] = useState<EditDialogState>(null)
   const [p3Dialog, setP3Dialog] = useState<P3DialogState>(null)
   const [redactMode, setRedactMode] = useState(false)
@@ -738,6 +829,184 @@ export default function App() {
     })
   }, [])
 
+  // 顶栏/工具栏在窄窗口横向溢出时：彻底禁用滚轮滚动，改为鼠标悬停在左右边缘自动平滑移动
+  useEffect(() => {
+    let activeBar: HTMLElement | null = null
+    let velocity = 0
+    let rafId = 0
+
+    const stop = (): void => {
+      activeBar = null
+      velocity = 0
+      if (rafId) {
+        window.cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+    }
+
+    const tick = (): void => {
+      if (activeBar && velocity !== 0) {
+        const maxScroll = Math.max(0, activeBar.scrollWidth - activeBar.clientWidth)
+        const next = Math.max(0, Math.min(maxScroll, activeBar.scrollLeft + velocity))
+        activeBar.scrollLeft = next
+        if ((velocity < 0 && next <= 0) || (velocity > 0 && next >= maxScroll)) {
+          stop()
+          return
+        }
+        rafId = window.requestAnimationFrame(tick)
+      } else {
+        rafId = 0
+      }
+    }
+
+    const onMove = (e: MouseEvent): void => {
+      const bars = document.querySelectorAll<HTMLElement>('.tabs, .doc-tabs, .toolbar-row')
+      let matched: HTMLElement | null = null
+      let nextVel = 0
+      const edge = 64
+
+      for (const bar of bars) {
+        const maxScroll = bar.scrollWidth - bar.clientWidth
+        if (maxScroll <= 1) continue
+        const r = bar.getBoundingClientRect()
+        if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) {
+          continue
+        }
+        if (e.clientX >= r.right - edge && bar.scrollLeft < maxScroll - 0.5) {
+          const ratio = Math.min(1, (e.clientX - (r.right - edge)) / edge)
+          matched = bar
+          nextVel = 2.5 + ratio * 7
+          break
+        }
+        if (e.clientX <= r.left + edge && bar.scrollLeft > 0.5) {
+          const ratio = Math.min(1, (r.left + edge - e.clientX) / edge)
+          matched = bar
+          nextVel = -(2.5 + ratio * 7)
+          break
+        }
+      }
+
+      if (matched && nextVel !== 0) {
+        activeBar = matched
+        velocity = nextVel
+        if (!rafId) rafId = window.requestAnimationFrame(tick)
+      } else {
+        stop()
+      }
+    }
+
+    const onWheelBlock = (e: WheelEvent): void => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest?.('.tabs, .doc-tabs, .toolbar-row')) {
+        e.preventDefault()
+      }
+    }
+
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('wheel', onWheelBlock, { passive: false })
+    window.addEventListener('mouseleave', stop)
+    window.addEventListener('blur', stop)
+    return () => {
+      stop()
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('wheel', onWheelBlock)
+      window.removeEventListener('mouseleave', stop)
+      window.removeEventListener('blur', stop)
+    }
+  }, [])
+
+  // 点击外部或外部滚动时关闭选字右键菜单（忽略菜单自身内部滚动，防止小窗口下滚动菜单即关闭）
+  useEffect(() => {
+    if (!textMenu) return
+    const close = (): void => setTextMenu(null)
+    const onScroll = (e: Event): void => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest?.('.text-context-menu')) return
+      setTextMenu(null)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setTextMenu(null)
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [textMenu])
+
+  const copyPlainText = async (text: string): Promise<void> => {
+    if (!text) {
+      info('当前未选中可复制的文字')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      info(`已复制 ${text.length} 个字符`)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      const ok = document.execCommand('copy')
+      document.body.removeChild(ta)
+      if (ok) info(`已复制 ${text.length} 个字符`)
+      else fail('复制失败，请检查剪贴板权限')
+    }
+  }
+
+  const copySpansText = async (spans: TextSpan[]): Promise<void> => {
+    await copyPlainText(formatSpansAsText(spans))
+  }
+
+  const highlightBboxes = (
+    pageIndex: number,
+    bboxes: [number, number, number, number][],
+    color = '#ffeb3b'
+  ): Promise<void> =>
+    guard('标记高光', async () => {
+      if (!tab || !bytes || bboxes.length === 0) return
+      // 合并为单个标准 PDF Highlight（Multiply 正片叠底）批注，黑字清晰不发灰、行间不叠深
+      const out = unwrap(
+        await window.api.addElement(bytes, {
+          type: 'highlight',
+          pageIndex,
+          bbox: bboxes[0],
+          bboxes,
+          color,
+          opacity: 0.45
+        })
+      )
+      if (!out) return
+      invalidateTabCache(tab.id)
+      dispatch({ type: 'push', id: tab.id, bytes: out })
+      info(`已为选中文字标记高光（${bboxes.length} 处，可撤销）`)
+    })
+
+  const highlightSpans = (pageIndex: number, spans: TextSpan[], color = '#ffeb3b'): Promise<void> =>
+    highlightBboxes(pageIndex, mergeSpansToLineBboxes(spans), color)
+
+  const deleteHighlightAt = (pageIndex: number, x: number, y: number): Promise<void> =>
+    guard('删除高光', async () => {
+      if (!tab || !bytes) return
+      const out = unwrap(
+        await window.api.addElement(bytes, {
+          type: 'deleteHighlight',
+          pageIndex,
+          x,
+          y
+        })
+      )
+      if (!out) return
+      invalidateTabCache(tab.id)
+      dispatch({ type: 'push', id: tab.id, bytes: out })
+      info('已删除该处高光（可撤销）')
+    })
+
   const restartSidecar = (): void => {
     void window.api.restartSidecar().then(setSidecar)
   }
@@ -989,34 +1258,71 @@ export default function App() {
       setSearchMatches([])
       return
     }
-    // 编辑模式下方向键微调选中文字（±1pt，Shift ±5pt）与 Delete 擦除
+    // 选字模式下 Ctrl+C 复制选中文字，Ctrl+A 全选当前页文字
+    if (
+      !inInput &&
+      (e.ctrlKey || e.metaKey) &&
+      !e.shiftKey &&
+      !e.altKey &&
+      mode === '编辑' &&
+      editTool === 'select'
+    ) {
+      if (e.key.toLowerCase() === 'c') {
+        const nativeSel = window.getSelection()?.toString() ?? ''
+        if (nativeSel.trim()) {
+          // 交给浏览器原生复制，或顺手提示
+          return
+        }
+        if (selectedSpans.length > 0) {
+          e.preventDefault()
+          void copySpansText(selectedSpans)
+          return
+        }
+      }
+      if (e.key.toLowerCase() === 'a') {
+        const curParsed = parsedPagesForDoc[page]
+        if (curParsed && curParsed.spans.length > 0) {
+          e.preventDefault()
+          onSelectSpans(
+            page,
+            curParsed.spans.map((s) => s.id),
+            false
+          )
+          info(`已全选第 ${page + 1} 页文字（${curParsed.spans.length} 段）`)
+          return
+        }
+      }
+    }
+    // 拖动文字模式下方向键微调选中文字（±1pt，Shift ±5pt）；选字与拖动模式下 Delete 擦除
     if (
       !inInput &&
       !(e.ctrlKey || e.metaKey) &&
       mode === '编辑' &&
-      editTool === 'select' &&
       selectedSpans.length > 0 &&
       sidecar?.state === 'running' &&
       !busy
     ) {
-      const step = e.shiftKey ? 5 : 1
-      if (e.key === 'ArrowUp') {
-        e.preventDefault()
-        void nudgeOrErase(selectedSpans, 0, -step)
-        return
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault()
-        void nudgeOrErase(selectedSpans, 0, step)
-        return
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        void nudgeOrErase(selectedSpans, -step, 0)
-        return
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        void nudgeOrErase(selectedSpans, step, 0)
-        return
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (editTool === 'move') {
+        const step = e.shiftKey ? 5 : 1
+        if (e.key === 'ArrowUp') {
+          e.preventDefault()
+          void nudgeOrErase(selectedSpans, 0, -step)
+          return
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault()
+          void nudgeOrErase(selectedSpans, 0, step)
+          return
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          void nudgeOrErase(selectedSpans, -step, 0)
+          return
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault()
+          void nudgeOrErase(selectedSpans, step, 0)
+          return
+        }
+      }
+      if ((editTool === 'select' || editTool === 'move') && (e.key === 'Delete' || e.key === 'Backspace')) {
         e.preventDefault()
         void nudgeOrErase(selectedSpans, 0, 0, true)
         return
@@ -1371,8 +1677,8 @@ export default function App() {
               <>
                 {(
                   [
-                    ['select', '选择/改字', <CursorIcon key="c" />],
-                    ['pan', '抓手拖动', <HandIcon key="h" />],
+                    ['select', '选择', <CursorIcon key="c" />],
+                    ['move', '编辑/属性', <TextIcon key="ed" />],
                     ['shift', '移位/插行', <ShiftLinesIcon key="s" />],
                     ['text', '新增文本', <TextIcon key="t" />],
                     ['highlight', '高亮', <HighlightIcon key="hl" />],
@@ -1743,6 +2049,8 @@ export default function App() {
               inkWidth={inkWidth}
               viewMode={viewMode}
               currentPage={page}
+              panModifier={settings.panModifier}
+              panWithMiddleClick={settings.panWithMiddleClick}
               onSelectSpans={onSelectSpans}
               onPlaceText={(p, x, y) => setEditDialog({ kind: 'text', pageIndex: p, x, y })}
               onPlaceNote={(p, x, y) => setEditDialog({ kind: 'note', pageIndex: p, x, y })}
@@ -1759,8 +2067,8 @@ export default function App() {
                   type: 'highlight',
                   pageIndex: p,
                   bbox,
-                  color: '#fff275',
-                  opacity: 0.35
+                  color: '#ffeb3b',
+                  opacity: 0.48
                 })
               }}
               onInk={(p, points) =>
@@ -1776,6 +2084,25 @@ export default function App() {
               onMoveSpans={(p, spans, dx, dy) => {
                 setSpanSel({ page: p, ids: spans.map((s) => s.id) })
                 void nudgeOrErase(spans, dx, dy, false)
+              }}
+              onDeleteHighlight={(p, x, y) => void deleteHighlightAt(p, x, y)}
+              onContextMenuSpans={(p, info) => {
+                // select 模式下完全与属性面板解耦，仅读取原生 TextLayer 划选结果
+                const menuW = 212
+                const menuH = info.hitHighlight ? 286 : 242
+                const cx = Math.min(info.clientX, window.innerWidth - menuW - 8)
+                const cy = Math.min(info.clientY, window.innerHeight - menuH - 8)
+                setTextMenu({
+                  clientX: Math.max(8, cx),
+                  clientY: Math.max(8, cy),
+                  pageIndex: p,
+                  pdfX: info.pdfX,
+                  pdfY: info.pdfY,
+                  spans: [],
+                  selectedText: info.selectedText,
+                  selectedBboxes: info.selectedBboxes,
+                  hitHighlight: info.hitHighlight
+                })
               }}
               searchMatches={searchMatches}
               activeMatchIndex={activeMatchIdx}
@@ -2219,6 +2546,166 @@ export default function App() {
           void handleSaveMetadata(meta)
         }}
       />
+      {textMenu && (
+        <div
+          className="text-context-menu"
+          style={{ left: textMenu.clientX, top: textMenu.clientY }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+          role="menu"
+          aria-label="文字操作菜单"
+        >
+          <button
+            type="button"
+            className="text-context-item"
+            role="menuitem"
+            disabled={!textMenu.selectedText && textMenu.spans.length === 0}
+            onClick={() => {
+              const txt = textMenu.selectedText
+              const target = textMenu.spans
+              setTextMenu(null)
+              if (txt) void copyPlainText(txt)
+              else void copySpansText(target)
+            }}
+          >
+            <span className="text-context-item-left">
+              <CopyIcon size={14} />
+              <span>复制</span>
+            </span>
+            <span className="text-context-kbd">Ctrl+C</span>
+          </button>
+          <button
+            type="button"
+            className="text-context-item"
+            role="menuitem"
+            disabled={!textMenu.selectedBboxes?.length && textMenu.spans.length === 0}
+            onClick={() => {
+              const { pageIndex: pg, spans, selectedBboxes } = textMenu
+              setTextMenu(null)
+              if (selectedBboxes && selectedBboxes.length > 0) {
+                void highlightBboxes(pg, selectedBboxes, '#ffeb3b')
+              } else {
+                void highlightSpans(pg, spans, '#ffeb3b')
+              }
+            }}
+          >
+            <span className="text-context-item-left">
+              <HighlightIcon size={14} />
+              <span>标记高光</span>
+            </span>
+          </button>
+          <div className="text-context-swatches" aria-label="快捷高光颜色">
+            <span className="text-context-swatch-label">高光颜色</span>
+            <span className="text-context-swatch-row">
+              {(
+                [
+                  ['#ffeb3b', '黄色高光'],
+                  ['#4ade80', '绿色高光'],
+                  ['#60a5fa', '蓝色高光'],
+                  ['#f472b6', '粉色高光']
+                ] as [string, string][]
+              ).map(([c, label]) => (
+                <button
+                  key={c}
+                  type="button"
+                  className="text-context-swatch"
+                  style={{ background: c }}
+                  title={label}
+                  aria-label={label}
+                  disabled={!textMenu.selectedBboxes?.length && textMenu.spans.length === 0}
+                  onClick={() => {
+                    const { pageIndex: pg, spans, selectedBboxes } = textMenu
+                    setTextMenu(null)
+                    if (selectedBboxes && selectedBboxes.length > 0) {
+                      void highlightBboxes(pg, selectedBboxes, c)
+                    } else {
+                      void highlightSpans(pg, spans, c)
+                    }
+                  }}
+                />
+              ))}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="text-context-item"
+            role="menuitem"
+            onClick={() => {
+              const { pageIndex: pg, pdfX, pdfY, spans } = textMenu
+              setTextMenu(null)
+              const x = spans.length > 0 ? Math.max(...spans.map((s) => s.bbox[2])) : pdfX
+              const y = spans.length > 0 ? Math.min(...spans.map((s) => s.bbox[1])) : pdfY
+              setEditDialog({ kind: 'note', pageIndex: pg, x, y })
+            }}
+          >
+            <span className="text-context-item-left">
+              <NoteIcon size={14} />
+              <span>添加便签</span>
+            </span>
+          </button>
+          <div className="text-context-sep" />
+          <button
+            type="button"
+            className="text-context-item"
+            role="menuitem"
+            disabled={!parsedPagesForDoc[textMenu.pageIndex]?.spans.length}
+            onClick={() => {
+              const pg = textMenu.pageIndex
+              const parsedPg = parsedPagesForDoc[pg]
+              setTextMenu(null)
+              if (parsedPg) {
+                onSelectSpans(
+                  pg,
+                  parsedPg.spans.map((s) => s.id),
+                  false
+                )
+              }
+            }}
+          >
+            <span className="text-context-item-left">
+              <span>全选当前页文字</span>
+            </span>
+            <span className="text-context-kbd">Ctrl+A</span>
+          </button>
+          <button
+            type="button"
+            className="text-context-item"
+            role="menuitem"
+            disabled={!textMenu.selectedText && textMenu.spans.length === 0}
+            onClick={() => {
+              setTextMenu(null)
+              window.getSelection()?.removeAllRanges()
+              onSelectSpans(textMenu.pageIndex, [], false)
+            }}
+          >
+            <span className="text-context-item-left">
+              <span>取消选择</span>
+            </span>
+          </button>
+          {textMenu.hitHighlight && (
+            <>
+              <div className="text-context-sep" />
+              <button
+                type="button"
+                className="text-context-item danger"
+                role="menuitem"
+                onClick={() => {
+                  const { pageIndex: pg, hitHighlight } = textMenu
+                  setTextMenu(null)
+                  if (hitHighlight) {
+                    void deleteHighlightAt(pg, hitHighlight.x, hitHighlight.y)
+                  }
+                }}
+              >
+                <span className="text-context-item-left">
+                  <TrashIcon size={14} />
+                  <span>删除此处高光</span>
+                </span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { TrashIcon } from './Icons'
 
 export interface SavedStamp {
   id: string
@@ -202,11 +203,11 @@ export default function StampLibraryModal({ onClose, onStamp }: Props) {
                     <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {s.name}
                     </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                       <button
                         type="button"
                         className="primary"
-                        style={{ flex: 1, fontSize: 12, padding: '4px 8px' }}
+                        style={{ flex: 1, fontSize: 12, padding: '5px 10px', borderRadius: 999 }}
                         onClick={() => {
                           onStamp(s.name, dataUrlToBytes(s.dataUrl))
                           onClose()
@@ -216,11 +217,20 @@ export default function StampLibraryModal({ onClose, onStamp }: Props) {
                       </button>
                       <button
                         type="button"
-                        style={{ fontSize: 12, padding: '4px 8px' }}
+                        className="stamp-delete-btn"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: '5px 10px',
+                          borderRadius: 999,
+                          minWidth: 32
+                        }}
                         onClick={() => setStamps((prev) => prev.filter((x) => x.id !== s.id))}
                         title="删除"
+                        aria-label={`删除 ${s.name}`}
                       >
-                        删
+                        <TrashIcon size={14} />
                       </button>
                     </div>
                   </div>

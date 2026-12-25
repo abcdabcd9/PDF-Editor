@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ParseTextResult, TextSpan } from '@shared/ipc'
 
-export type EditTool = 'select' | 'pan' | 'text' | 'highlight' | 'note' | 'ink' | 'shift' | 'watermark'
+export type EditTool = 'select' | 'move' | 'pan' | 'text' | 'highlight' | 'note' | 'ink' | 'shift' | 'watermark'
 
 interface Props {
   parsed?: ParseTextResult
@@ -19,6 +19,15 @@ interface Props {
   onInk?(points: [number, number][]): void
   onShiftAt?(y: number): void
   onMoveSpans?(spans: TextSpan[], dx: number, dy: number): void
+  onContextMenuSpans?(info: {
+    clientX: number
+    clientY: number
+    pdfX: number
+    pdfY: number
+    spanId?: string
+    selectedText?: string
+    selectedBboxes?: [number, number, number, number][]
+  }): void
 }
 
 interface Box {
@@ -47,7 +56,8 @@ export default function TextOverlay({
   onHighlight,
   onInk,
   onShiftAt,
-  onMoveSpans
+  onMoveSpans: _onMoveSpans,
+  onContextMenuSpans: _onContextMenuSpans
 }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const dragStart = useRef<{ x: number; y: number } | null>(null)
@@ -291,123 +301,6 @@ export default function TextOverlay({
     }
   }, [draggingActive, tool, parsed, scale, onSelect, onHighlight, onInk])
 
-  // 自由拖拽已选中的文本块（带磁吸对齐参考线与间距提示）
-  useEffect(() => {
-    if (!spanDrag) return
-    const SNAP_TOL = 4.5
-    const onMove = (e: MouseEvent): void => {
-      const cur = spanDragRef.current
-      if (!cur || !parsed) return
-      const pt = getLocalPoint(e.clientX, e.clientY)
-      let dxPt = (pt.x - cur.startX) / scale
-      let dyPt = (pt.y - cur.startY) / scale
-      const moveIds = new Set(cur.spans.map((s) => s.id))
-      const others = parsed.spans.filter((s) => !moveIds.has(s.id) && s.text.trim())
-
-      const nx0 = cur.originBox.x0 + dxPt
-      const nx1 = cur.originBox.x1 + dxPt
-      const ncx = (nx0 + nx1) / 2
-      const ny0 = cur.originBox.y0 + dyPt
-      const ny1 = cur.originBox.y1 + dyPt
-      const ncy = (ny0 + ny1) / 2
-
-      let bestXDelta = Infinity
-      let guideX: number | undefined
-      let bestYDelta = Infinity
-      let guideY: number | undefined
-      const notes: string[] = []
-
-      for (const o of others) {
-        const [ox0, oy0, ox1, oy1] = o.bbox
-        const ocx = (ox0 + ox1) / 2
-        const ocy = (oy0 + oy1) / 2
-        // 水平方向对齐：左 / 右 / 中
-        for (const [mine, target] of [
-          [nx0, ox0],
-          [nx1, ox1],
-          [ncx, ocx]
-        ] as [number, number][]) {
-          const d = target - mine
-          if (Math.abs(d) < SNAP_TOL && Math.abs(d) < Math.abs(bestXDelta)) {
-            bestXDelta = d
-            guideX = target * scale
-          }
-        }
-        // 垂直方向对齐：顶 / 底(基线) / 中
-        for (const [mine, target] of [
-          [ny0, oy0],
-          [ny1, oy1],
-          [ncy, ocy]
-        ] as [number, number][]) {
-          const d = target - mine
-          if (Math.abs(d) < SNAP_TOL && Math.abs(d) < Math.abs(bestYDelta)) {
-            bestYDelta = d
-            guideY = target * scale
-          }
-        }
-      }
-      if (Math.abs(bestXDelta) < SNAP_TOL) {
-        dxPt += bestXDelta
-        notes.push('X对齐')
-      }
-      if (Math.abs(bestYDelta) < SNAP_TOL) {
-        dyPt += bestYDelta
-        notes.push('Y对齐')
-      }
-
-      // 等距吸附：如果落在两行之间的中点附近，自动居中均分间距
-      let above: TextSpan | null = null
-      let below: TextSpan | null = null
-      const testY0 = cur.originBox.y0 + dyPt
-      const testY1 = cur.originBox.y1 + dyPt
-      const testCy = (testY0 + testY1) / 2
-      for (const o of others) {
-        if (o.bbox[3] <= testCy) {
-          if (!above || o.bbox[3] > above.bbox[3]) above = o
-        } else if (o.bbox[1] >= testCy) {
-          if (!below || o.bbox[1] < below.bbox[1]) below = o
-        }
-      }
-      if (above && below && below.bbox[1] - above.bbox[3] >= 6) {
-        const gap = below.bbox[1] - above.bbox[3]
-        const h = testY1 - testY0
-        const midY0 = above.bbox[3] + (gap - h) / 2
-        const diff = midY0 - testY0
-        if (Math.abs(diff) < 5) {
-          dyPt += diff
-          guideY = (above.bbox[3] + gap / 2) * scale
-          notes.push(`居中均分`)
-        }
-      }
-
-      const next = {
-        ...cur,
-        dxPt: Number(dxPt.toFixed(1)),
-        dyPt: Number(dyPt.toFixed(1)),
-        guideX,
-        guideY,
-        label: `Δ ${dxPt.toFixed(1)}, ${dyPt.toFixed(1)} pt${notes.length ? ' · ' + notes.join(' / ') : ''}`
-      }
-      spanDragRef.current = next
-      setSpanDrag(next)
-    }
-    const onUp = (): void => {
-      const cur = spanDragRef.current
-      spanDragRef.current = null
-      setSpanDrag(null)
-      if (!cur) return
-      if (Math.abs(cur.dxPt) >= 1.5 || Math.abs(cur.dyPt) >= 1.5) {
-        onMoveSpans?.(cur.spans, cur.dxPt, cur.dyPt)
-      }
-    }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
-    return () => {
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-    }
-  }, [Boolean(spanDrag), parsed, scale, onMoveSpans])
-
   const onMouseDown = (e: React.MouseEvent): void => {
     if (tool === 'pan') return
     if (e.button !== 0) return
@@ -459,8 +352,10 @@ export default function TextOverlay({
       setDraggingActive(true)
       return
     }
-    // select 模式：如果点在 span 上，交给 span 的 click 处理
-    if ((e.target as HTMLElement).dataset.spanId) return
+    // select 模式交给 PdfTextLayer（逐字划选复制）与 Viewer（空白处抓手平移）
+    if (tool === 'select') return
+    // move 模式：点在文字块上由 span 自己处理拖拽；点在空白处支持框选多个文字块（查看/修改属性）
+    if (tool === 'move' && (e.target as HTMLElement).dataset.spanId) return
     e.preventDefault()
     dragStart.current = pt
     const b = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y }
@@ -492,6 +387,10 @@ export default function TextOverlay({
     }
   }
 
+  if (tool === 'select') {
+    return null
+  }
+
   return (
     <div
       ref={ref}
@@ -499,7 +398,7 @@ export default function TextOverlay({
       onMouseDown={onMouseDown}
       onMouseMove={onMouseMove}
       onDoubleClick={(e) => {
-        if (tool !== 'select') return
+        if (tool !== 'move') return
         if ((e.target as HTMLElement).dataset.spanId) return
         const pt = getLocalPoint(e.clientX, e.clientY)
         const snap = computeTextSnap(pt.x, pt.y)
@@ -586,7 +485,7 @@ export default function TextOverlay({
           </div>
         </>
       )}
-      {tool === 'select' &&
+      {tool === 'move' &&
         parsed?.spans.map((s) => {
           const [x0, y0, x1, y1] = s.bbox
           const selected = selectedIds.has(s.id)
@@ -601,31 +500,7 @@ export default function TextOverlay({
                 width: Math.max(2, (x1 - x0) * scale),
                 height: Math.max(2, (y1 - y0) * scale)
               }}
-              title={`${s.font} · ${s.size}pt · ${s.color}（选中后可直接拖拽移动）`}
-              onMouseDown={(e) => {
-                if (e.button !== 0 || !selected || !onMoveSpans || !parsed) return
-                e.stopPropagation()
-                const pt = getLocalPoint(e.clientX, e.clientY)
-                const moving = parsed.spans.filter((sp) => selectedIds.has(sp.id))
-                if (moving.length === 0) return
-                const originBox: Box = {
-                  x0: Math.min(...moving.map((sp) => sp.bbox[0])),
-                  y0: Math.min(...moving.map((sp) => sp.bbox[1])),
-                  x1: Math.max(...moving.map((sp) => sp.bbox[2])),
-                  y1: Math.max(...moving.map((sp) => sp.bbox[3]))
-                }
-                const init = {
-                  spans: moving,
-                  originBox,
-                  startX: pt.x,
-                  startY: pt.y,
-                  dxPt: 0,
-                  dyPt: 0,
-                  label: '拖拽移动（自动磁吸对齐）'
-                }
-                spanDragRef.current = init
-                setSpanDrag(init)
-              }}
+              title={`${s.font} · ${s.size}pt · ${s.color}（点击或框选后在右侧属性面板编辑）`}
               onClick={(e) => {
                 e.stopPropagation()
                 onSelect([s.id], e.ctrlKey || e.shiftKey)

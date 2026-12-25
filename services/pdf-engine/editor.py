@@ -697,14 +697,55 @@ def add_element(
 
     elif el_type == "highlight":
         page = doc[int(payload["pageIndex"])]
-        bbox = [float(v) for v in payload["bbox"]]
-        color = hex_to_rgb(str(payload.get("color", "#fff275")))
-        opacity = min(1.0, max(0.05, float(payload.get("opacity", 0.35))))
-        annot = page.add_rect_annot(pymupdf.Rect(bbox[0], bbox[1], bbox[2], bbox[3]))
-        annot.set_colors(stroke=color, fill=color)
+        raw_bboxes = payload.get("bboxes")
+        if raw_bboxes and isinstance(raw_bboxes, list):
+            rects = [pymupdf.Rect(float(b[0]), float(b[1]), float(b[2]), float(b[3])) for b in raw_bboxes if len(b) == 4]
+        else:
+            bbox = [float(v) for v in payload["bbox"]]
+            rects = [pymupdf.Rect(bbox[0], bbox[1], bbox[2], bbox[3])]
+        if not rects:
+            raise ValueError("BAD_REQUEST:高亮区域不能为空")
+        color = hex_to_rgb(str(payload.get("color", "#ffeb3b")))
+        opacity = min(1.0, max(0.05, float(payload.get("opacity", 0.45))))
+        annot = page.add_highlight_annot(rects if len(rects) > 1 else rects[0])
+        annot.set_colors(stroke=color)
         annot.set_opacity(opacity)
-        annot.set_border(width=0)
+        if hasattr(annot, "set_blendmode"):
+            annot.set_blendmode("Multiply")
         annot.update()
+
+    elif el_type == "deleteHighlight":
+        page = doc[int(payload["pageIndex"])]
+        px = float(payload["x"])
+        py = float(payload["y"])
+        pt = pymupdf.Point(px, py)
+        removed = False
+        annots = list(page.annots() or [])
+        # 从后往前遍历，优先删除最上层（最近添加）的高光批注
+        for annot in reversed(annots):
+            atype = annot.type[0] if annot.type else -1
+            if atype not in (8, 4):  # 8 = Highlight, 4 = Square (兼容旧版本矩形高光)
+                continue
+            hit = False
+            verts = getattr(annot, "vertices", None)
+            if atype == 8 and verts and len(verts) >= 4:
+                for i in range(0, len(verts) - 3, 4):
+                    xs = [v[0] for v in verts[i : i + 4]]
+                    ys = [v[1] for v in verts[i : i + 4]]
+                    qr = pymupdf.Rect(min(xs) - 2, min(ys) - 2, max(xs) + 2, max(ys) + 2)
+                    if qr.contains(pt):
+                        hit = True
+                        break
+            else:
+                r = annot.rect
+                if pymupdf.Rect(r.x0 - 2, r.y0 - 2, r.x1 + 2, r.y1 + 2).contains(pt):
+                    hit = True
+            if hit:
+                page.delete_annot(annot)
+                removed = True
+                break
+        if not removed:
+            raise ValueError("NOT_FOUND:未在该位置找到可删除的高光")
 
     elif el_type == "note":
         page = doc[int(payload["pageIndex"])]

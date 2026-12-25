@@ -1,6 +1,6 @@
 {
   "name": "ues-pdf-win",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Windows 全功能 PDF 工具箱（阅读 · 编辑 · 转换 · 离线 OCR）",
   "private": true,
   "main": "./out/main/index.js",
