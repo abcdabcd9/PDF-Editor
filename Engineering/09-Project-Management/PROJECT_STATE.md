@@ -22,7 +22,7 @@
 - `npm run typecheck`：0 错误（exit 0）
 - `npm run check:ui`：4/4 项通过（exit 0）
 - `npm test`：14/14 通过（exit 0）
-- `npx eslint "src/**/*.{ts,tsx}"`（临时 `eslint@10.17.0`）：41 errors 均为 `ruleId: null`（`eslint.config.mjs` 缺 TS 解析器导致的语法解析错误，非业务代码缺陷；见 `TD-003`）
+- `npm run lint`（`oxlint src`）：`0 errors, 10 warnings`（exit 0；选型理由见 `D-014`，已接入 CI 门禁）
 - 真实 AutoFirma 签名、内置 `pyHanko` 签名及 macOS 更新引导：`UNVERIFIED`（当前 Windows 开发机无 AutoFirma 与电子证书）
 
 ## 历史里程碑说明

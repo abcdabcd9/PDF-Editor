@@ -37,7 +37,7 @@
 | UI/CSS 回归 | `npm run check:ui` | `4/4` 项通过（exit 0） | 必须通过 |
 | 单元测试 | `npm test` | `14/14` 通过（exit 0） | 必须通过 |
 | 生产构建 | `npm run build` | exit 0 | 必须通过 |
-| 静态检查（ESLint） | `npx eslint "src/**/*.{ts,tsx}"`（未装入 `devDependencies`，且 `eslint.config.mjs` 缺 TS 解析器） | `41 errors`（全部 `ruleId: null` 解析错误） | 待授权接入 `typescript-eslint` 后锁定新基线 |
+| 静态检查（Lint） | `npm run lint`（`oxlint src`；选型理由见 `D-014`） | `0 errors, 10 warnings` | 相对冻结基线**新增诊断 = 0** |
 | Windows 打包 | `npm run dist:win` | `PDF-Editor-Setup-0.3.4-x64.exe` | 仅在负责人批准发布时执行 |
 | macOS 打包 | GitHub Actions `.github/workflows/build-mac.yml`（推送 `v*` 标签触发） | `PDF-Editor-0.3.4-arm64.dmg/.zip` | 仅在负责人批准发布时触发 |
 

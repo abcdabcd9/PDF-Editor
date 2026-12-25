@@ -19,9 +19,9 @@
 | TypeScript | `npm run typecheck` | `0` 错误（exit 0） | 分别检查 `tsconfig.node.json` 与 `tsconfig.web.json` |
 | UI/CSS 回归 | `npm run check:ui` | `4/4` 通过（exit 0） | 守护核心样式与交互不退化 |
 | 单元测试 | `npm test` | `14/14` 通过（exit 0） | Vitest |
-| ESLint | `npx eslint "src/**/*.{ts,tsx}"` | `41 errors, 0 warnings`（`ruleId: null`） | **根因已核验**：`eslint.config.mjs` 仅配置了 3 条规则（`no-debugger`、`no-var`、`prefer-const`），未配置 TypeScript 解析器（`typescript-eslint`），导致 41 个 `.ts`/`.tsx` 文件全部触发语法解析错误，而非业务代码缺陷 |
+| 静态检查（Lint） | `npm run lint` | `0 errors, 10 warnings`（`oxlint@1.99.0`） | 已接入 `package.json` 与 `.github/workflows/ci.yml`；因 `typescript-eslint@8.77.0` 仅支持 `typescript <6.1.0` 而本项目使用 `typescript@7.1.2`，经 `D-014` 改用原生支持 TS 7 的 `oxlint` |
 
-> **修复路线（`TD-003`）**：待负责人批准依赖变更后，将 `eslint` 与 `typescript-eslint` 正式装入 `devDependencies`，更新 `eslint.config.mjs` 并加入 `package.json` 的 `lint` 脚本与 CI 门禁。在此之前严禁通过关闭规则或随意重构无关文件掩盖问题。
+> **冻结基线（10 条存量 warning）**：`no-unused-vars`（5）、`no-useless-escape`（2）、`unicorn(no-useless-fallback-in-spread)`（2）、`no-control-regex`（1）。后续改动须保持 **0 error 且相对基线新增诊断 = 0**；存量 warning 留待按模块专项清理，严禁在无关功能改动中顺手重构。
 
 ## 3. 错误处理与日志
 

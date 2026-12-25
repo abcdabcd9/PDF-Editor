@@ -15,3 +15,6 @@
 | D-011 | 2026-12-19 | 撤销/重做采用整文档字节快照栈（上限 30 步），页面操作均在主进程以 pdf-lib 执行；覆盖原文件的二次确认由主进程原生对话框完成，写入采用临时文件+重命名 | 实现简单可靠；确认逻辑置于主进程避免被渲染层绕过。代价：大文件多步历史占内存，后续可改为差量/磁盘暂存 |
 | D-012 | 2026-12-19 | webp 图片转 PDF 由渲染层经 canvas 转 PNG 后交 pdf-lib 嵌入；PDF 导出图片由 pdf.js 在渲染层绘制 | pdf-lib 不支持 webp；主进程无 canvas |
 | D-013 | 2026-12-19 | 保留“另存为副本”与“覆盖原文件…（二次确认）”，同时按用户明确要求新增类似 Word 的直接保存按钮与 Ctrl+S 快捷键（原子写入 .tmp-write + rename，不退出软件；新文档未落盘时退回另存框） | 提升高频编辑效率，同时通过原子写入避免异常损坏原文件 |
+| D-014 | 2026-12-25 | 静态检查采用 `oxlint`（`npm run lint`）替代 `eslint + typescript-eslint` | `typescript-eslint@8.77.0` 的 peer 依赖要求 `typescript <6.1.0`，与本项目 `typescript@7.1.2` 直接冲突（`ERESOLVE`）；`oxlint` 原生支持 TS 7 与 JSX/TSX、零 peer 冲突、实测仅新增 2 个包且基线为 `0 errors, 10 warnings` |
+| D-015 | 2026-12-25 | macOS 自动更新由 `Squirrel.Mac` 静默安装改为引导打开 GitHub `.dmg` 下载页（Windows 静默自动更新保持不变） | 未配置 Apple Developer 公证的 `.app` 在 macOS 重启安装时会触发 `Code signature at URL` 失败 |
+| D-016 | 2026-12-25 | 所有 UES V1.0-RC6 工程化改动统一在独立分支 `chore/ues-governance` 推进与验证，待负责人批准后再合并回 `main` | 保护 `main`（`v0.3.4` 正式版）稳定性 |
