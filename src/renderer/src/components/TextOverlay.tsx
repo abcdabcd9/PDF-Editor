@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ParseTextResult, TextSpan } from '@shared/ipc'
 
-export type EditTool = 'select' | 'move' | 'pan' | 'text' | 'highlight' | 'note' | 'ink' | 'shift' | 'watermark'
+export type EditTool = 'select' | 'move' | 'pan' | 'text' | 'highlight' | 'note' | 'ink' | 'shift' | 'watermark' | 'sigbox'
 
 interface Props {
   parsed?: ParseTextResult
@@ -16,6 +16,7 @@ interface Props {
   onPlaceNote?(x: number, y: number): void
   onPlaceWatermark?(offsetX: number, offsetY: number): void
   onHighlight?(bbox: [number, number, number, number]): void
+  onPickSigBox?(bbox: [number, number, number, number]): void
   onInk?(points: [number, number][]): void
   onShiftAt?(y: number): void
   onMoveSpans?(spans: TextSpan[], dx: number, dy: number): void
@@ -54,6 +55,7 @@ export default function TextOverlay({
   onPlaceNote,
   onPlaceWatermark,
   onHighlight,
+  onPickSigBox,
   onInk,
   onShiftAt,
   onMoveSpans: _onMoveSpans,
@@ -273,6 +275,12 @@ export default function TextOverlay({
         }
         return
       }
+      if (tool === 'sigbox') {
+        if (moved) {
+          onPickSigBox?.([box.x0 / scale, box.y0 / scale, box.x1 / scale, box.y1 / scale])
+        }
+        return
+      }
       if (!moved) {
         if (!e.ctrlKey && !e.shiftKey) onSelect([], false)
         return
@@ -299,7 +307,7 @@ export default function TextOverlay({
       window.removeEventListener('mouseup', onUp)
       window.cancelAnimationFrame(rafId)
     }
-  }, [draggingActive, tool, parsed, scale, onSelect, onHighlight, onInk])
+  }, [draggingActive, tool, parsed, scale, onSelect, onHighlight, onPickSigBox, onInk])
 
   const onMouseDown = (e: React.MouseEvent): void => {
     if (tool === 'pan') return
@@ -343,7 +351,7 @@ export default function TextOverlay({
       setDraggingActive(true)
       return
     }
-    if (tool === 'highlight') {
+    if (tool === 'highlight' || tool === 'sigbox') {
       e.preventDefault()
       dragStart.current = pt
       const b = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y }
@@ -510,14 +518,26 @@ export default function TextOverlay({
         })}
       {marquee && (
         <div
-          className={tool === 'highlight' ? 'marquee highlight' : 'marquee'}
+          className={
+            tool === 'highlight'
+              ? 'marquee highlight'
+              : tool === 'sigbox'
+                ? 'marquee sigbox'
+                : 'marquee'
+          }
           style={{
             left: marquee.x0,
             top: marquee.y0,
             width: marquee.x1 - marquee.x0,
             height: marquee.y1 - marquee.y0
           }}
-        />
+        >
+          {tool === 'sigbox' && (
+            <span className="marquee-sig-label">
+              签章区域 {Math.round((marquee.x1 - marquee.x0) / scale)} × {Math.round((marquee.y1 - marquee.y0) / scale)} pt
+            </span>
+          )}
+        </div>
       )}
       {tool === 'note' && hoverPt && (
         <div

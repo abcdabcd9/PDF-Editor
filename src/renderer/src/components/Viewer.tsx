@@ -33,6 +33,7 @@ interface Props {
   onPlaceNote?(pageIndex: number, x: number, y: number): void
   onPlaceWatermark?(offsetX: number, offsetY: number): void
   onHighlight?(pageIndex: number, bbox: [number, number, number, number]): void
+  onPickSigBox?(pageIndex: number, bbox: [number, number, number, number]): void
   onInk?(pageIndex: number, points: [number, number][]): void
   onShiftAt?(pageIndex: number, y: number): void
   onMoveSpans?(pageIndex: number, spans: import('@shared/ipc').TextSpan[], dx: number, dy: number): void
@@ -78,6 +79,7 @@ export default function Viewer({
   onPlaceNote,
   onPlaceWatermark,
   onHighlight,
+  onPickSigBox,
   onInk,
   onShiftAt,
   onMoveSpans,
@@ -92,7 +94,7 @@ export default function Viewer({
   const [panKeyDown, setPanKeyDown] = useState(false)
   const [base, setBase] = useState<{ w: number; h: number }>({ w: 595, h: 842 })
 
-  const showTextLayer = !editMode || editTool === 'select'
+  const showTextLayer = (!editMode || editTool === 'select') && editTool !== 'sigbox'
   const showGrabCursor = editTool === 'pan' || panKeyDown
 
   useEffect(() => {
@@ -269,7 +271,7 @@ export default function Viewer({
                 }
               />
             ) : null}
-            {editMode && onSelectSpans && editTool !== 'select' ? (
+            {(editMode && onSelectSpans && editTool !== 'select') || editTool === 'sigbox' ? (
               <TextOverlay
                 parsed={parsed}
                 scale={scale}
@@ -281,11 +283,12 @@ export default function Viewer({
                   selectedSpanByPage?.[i] ??
                   (selectedSpanPage === i && selectedSpanIds ? selectedSpanIds : new Set())
                 }
-                onSelect={(ids, add) => onSelectSpans(i, ids, add)}
+                onSelect={(ids, add) => onSelectSpans?.(i, ids, add)}
                 onPlaceText={(x, y) => onPlaceText?.(i, x, y)}
                 onPlaceNote={(x, y) => onPlaceNote?.(i, x, y)}
                 onPlaceWatermark={(offX, offY) => onPlaceWatermark?.(offX, offY)}
                 onHighlight={(bbox) => onHighlight?.(i, bbox)}
+                onPickSigBox={(bbox) => onPickSigBox?.(i, bbox)}
                 onInk={(pts) => onInk?.(i, pts)}
                 onShiftAt={(y) => onShiftAt?.(i, y)}
                 onMoveSpans={(spans, dx, dy) => onMoveSpans?.(i, spans, dx, dy)}

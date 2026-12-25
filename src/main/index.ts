@@ -438,6 +438,221 @@ function registerIpc(): void {
       }
     }
   )
+  const AUTOFIRMA_DOWNLOAD_URL = 'https://firmaelectronica.gob.es/Home/Descargas.html'
+  const findAutoFirmaCli = (): string | undefined => {
+    const candidates =
+      process.platform === 'win32'
+        ? [
+            'C:\\Program Files\\AutoFirma\\AutoFirmaCommandLine.exe',
+            'C:\\Program Files (x86)\\AutoFirma\\AutoFirmaCommandLine.exe',
+            'C:\\Program Files\\AutoFirma\\AutoFirma.exe',
+            'C:\\Program Files (x86)\\AutoFirma\\AutoFirma.exe'
+          ]
+        : process.platform === 'darwin'
+          ? [
+              '/Applications/AutoFirma.app/Contents/MacOS/AutoFirma',
+              '/Applications/AutoFirma/AutoFirma.app/Contents/MacOS/AutoFirma'
+            ]
+          : []
+    return candidates.find((p) => existsSync(p))
+  }
+
+  ipcMain.handle(
+    IpcChannels.certAutoFirmaStatus,
+    async (): Promise<Result<{ installed: boolean; cliPath?: string; downloadUrl: string }>> => {
+      const cliPath = findAutoFirmaCli()
+      return {
+        ok: true,
+        data: { installed: Boolean(cliPath), cliPath, downloadUrl: AUTOFIRMA_DOWNLOAD_URL }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IpcChannels.certPickAnyFile,
+    async (): Promise<Result<{ path: string; name: string; size: number; isPdf: boolean; isXml: boolean } | null>> => {
+      try {
+        const r = await dialog.showOpenDialog({
+          title: '选择要进行电子证书签名的文件',
+          filters: [{ name: '所有文件', extensions: ['*'] }],
+          properties: ['openFile']
+        })
+        if (r.canceled || r.filePaths.length === 0) return { ok: true, data: null }
+        const p = r.filePaths[0]
+        const st = await fs.stat(p)
+        const name = basename(p)
+        const lower = name.toLowerCase()
+        return {
+          ok: true,
+          data: {
+            path: p,
+            name,
+            size: st.size,
+            isPdf: lower.endsWith('.pdf'),
+            isXml: lower.endsWith('.xml')
+          }
+        }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IpcChannels.certSignWithAutoFirma,
+    async (
+      _e,
+      opts: {
+        bytes?: Uint8Array
+        filePath?: string
+        fileName?: string
+        certFilter?: string
+        visible?: boolean
+        pageIndex?: number
+        sigBox?: [number, number, number, number]
+        layer2Text?: string
+        reason?: string
+        location?: string
+        saveToDisk?: boolean
+      }
+    ): Promise<
+      Result<{
+        signedBytes?: Uint8Array
+        savedPath?: string
+        format: 'pades' | 'xades' | 'cades'
+        outputName: string
+      }>
+    > => {
+      const cliPath = findAutoFirmaCli()
+      if (!cliPath) {
+        return {
+          ok: false,
+          error: `未检测到本地 AutoFirma，请先前往官网安装：${AUTOFIRMA_DOWNLOAD_URL}`
+        }
+      }
+      const rawName = opts.fileName || (opts.filePath ? basename(opts.filePath) : 'document.pdf')
+      const safeName = basename(rawName).replace(/[^\w.\-\u4e00-\u9fa5]/g, '_')
+      const lower = safeName.toLowerCase()
+      const format: 'pades' | 'xades' | 'cades' = lower.endsWith('.pdf')
+        ? 'pades'
+        : lower.endsWith('.xml')
+          ? 'xades'
+          : 'cades'
+      const dotIdx = safeName.lastIndexOf('.')
+      const stemName = dotIdx > 0 ? safeName.slice(0, dotIdx) : safeName
+      const extOut = format === 'pades' ? '.pdf' : format === 'xades' ? '.xsig' : '.csig'
+      const outputName = `${stemName}_firmado${extOut}`
+
+      const token = randomUUID()
+      let tmpIn: string | null = null
+      const tmpOut = join(tmpdir(), `ues-af-out-${token}${extOut}`)
+
+      try {
+        let inputPath = opts.filePath || ''
+        if (opts.bytes && opts.bytes.byteLength > 0) {
+          tmpIn = join(tmpdir(), `ues-af-in-${token}-${safeName}`)
+          await fs.writeFile(tmpIn, Buffer.from(opts.bytes))
+          inputPath = tmpIn
+        }
+        if (!inputPath || !existsSync(inputPath)) {
+          return { ok: false, error: '未找到待签名的源文件' }
+        }
+
+        const store = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'auto'
+        const args: string[] = [
+          'sign',
+          '-i',
+          inputPath,
+          '-o',
+          tmpOut,
+          '-format',
+          format,
+          '-store',
+          store
+        ]
+        if (opts.certFilter && opts.certFilter.trim()) {
+          args.push('-filter', `subject.contains:${opts.certFilter.trim()}`)
+        }
+
+        const cfgLines: string[] = []
+        if (format === 'pades') {
+          if (opts.visible) {
+            const pg = Math.max(1, (opts.pageIndex ?? 0) + 1)
+            const [llx, lly, urx, ury] =
+              opts.sigBox && opts.sigBox.length === 4 ? opts.sigBox : [40, 40, 250, 110]
+            cfgLines.push(`signaturePage=${pg}`)
+            cfgLines.push(`signaturePositionOnPageLowerLeftX=${Math.round(llx)}`)
+            cfgLines.push(`signaturePositionOnPageLowerLeftY=${Math.round(lly)}`)
+            cfgLines.push(`signaturePositionOnPageUpperRightX=${Math.round(urx)}`)
+            cfgLines.push(`signaturePositionOnPageUpperRightY=${Math.round(ury)}`)
+            if (opts.layer2Text && opts.layer2Text.trim()) {
+              const oneLine = opts.layer2Text.trim().replace(/\r?\n/g, '\\n')
+              cfgLines.push(`layer2Text=${oneLine}`)
+            }
+          }
+          if (opts.reason && opts.reason.trim()) {
+            cfgLines.push(`signReason=${opts.reason.trim().replace(/[\r\n]+/g, ' ')}`)
+          }
+          if (opts.location && opts.location.trim()) {
+            cfgLines.push(`signatureProductionCity=${opts.location.trim().replace(/[\r\n]+/g, ' ')}`)
+          }
+        } else if (format === 'xades') {
+          cfgLines.push('format=XAdES Enveloped')
+        }
+        if (cfgLines.length > 0) {
+          args.push('-config', cfgLines.join('\n'))
+        }
+
+        await new Promise<void>((resolve, reject) => {
+          execFile(
+            cliPath,
+            args,
+            { windowsHide: false, timeout: 180000 },
+            (err, _stdout, stderr) => {
+              if (err) {
+                const detail = (stderr || err.message || '').trim()
+                reject(new Error(detail ? `AutoFirma 签名失败：${detail}` : 'AutoFirma 签名已取消或失败'))
+                return
+              }
+              resolve()
+            }
+          )
+        })
+
+        if (!existsSync(tmpOut)) {
+          return { ok: false, error: 'AutoFirma 未生成签名输出文件（可能已取消）' }
+        }
+        const outBuf = await fs.readFile(tmpOut)
+
+        if (opts.saveToDisk) {
+          const saveRes = await dialog.showSaveDialog({
+            title: '保存已签名文件',
+            defaultPath: outputName,
+            filters: [
+              format === 'pades'
+                ? { name: '已签名 PDF (PAdES)', extensions: ['pdf'] }
+                : format === 'xades'
+                  ? { name: 'XAdES 签名文件', extensions: ['xsig'] }
+                  : { name: 'CAdES 签名文件', extensions: ['csig'] }
+            ]
+          })
+          if (saveRes.canceled || !saveRes.filePath) {
+            return { ok: true, data: { format, outputName } }
+          }
+          await fs.writeFile(saveRes.filePath, outBuf)
+          return { ok: true, data: { savedPath: saveRes.filePath, format, outputName: basename(saveRes.filePath) } }
+        }
+
+        return { ok: true, data: { signedBytes: new Uint8Array(outBuf), format, outputName } }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message || String(e) }
+      } finally {
+        if (tmpIn) await fs.unlink(tmpIn).catch(() => {})
+        await fs.unlink(tmpOut).catch(() => {})
+      }
+    }
+  )
+
   ipcMain.handle(
     IpcChannels.certOpenAutoFirma,
     async (_e, bytes: Uint8Array, fileName = 'document.pdf'): Promise<Result<{ launched: boolean; downloadUrl?: string }>> => {
@@ -491,7 +706,16 @@ function registerIpc(): void {
     async (
       _e,
       bytes: Uint8Array,
-      opts: { certPath: string; password: string; reason?: string; location?: string; visible?: boolean; pageIndex?: number }
+      opts: {
+        certPath: string
+        password: string
+        reason?: string
+        location?: string
+        visible?: boolean
+        pageIndex?: number
+        sigBox?: [number, number, number, number]
+        layer2Text?: string
+      }
     ): Promise<Result<Uint8Array>> => {
       try {
         const certBuf = await fs.readFile(opts.certPath)

@@ -1,9 +1,18 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { IpcChannels, type UpdateStatus } from '../shared/ipc'
 
+const isMac = process.platform === 'darwin'
+const RELEASES_BASE = 'https://github.com/abcdabcd9/PDF-Editor/releases'
+
 let currentStatus: UpdateStatus = { state: 'idle' }
+let latestVersion: string | null = null
 let initialized = false
+
+function macDmgUrl(version?: string | null): string {
+  if (version) return `${RELEASES_BASE}/download/v${version}/PDF-Editor-${version}-arm64.dmg`
+  return `${RELEASES_BASE}/latest`
+}
 
 function broadcast(status: UpdateStatus): void {
   currentStatus = status
@@ -18,13 +27,23 @@ export function initUpdater(): void {
   if (initialized) return
   initialized = true
 
-  autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
+  // Windows 支持静默自动更新；macOS 未配置 Apple Developer 签名，Squirrel.Mac 会报 Code signature 错，改走直链下载
+  autoUpdater.autoDownload = !isMac
+  autoUpdater.autoInstallOnAppQuit = !isMac
 
   autoUpdater.on('checking-for-update', () => {
     broadcast({ state: 'checking', message: '正在检查更新…' })
   })
   autoUpdater.on('update-available', (info) => {
+    latestVersion = info.version
+    if (isMac) {
+      broadcast({
+        state: 'available',
+        version: info.version,
+        message: `发现新版本 v${info.version}（点击下载 DMG 覆盖安装即可，macOS 无付费签名暂不支持静默替换）`
+      })
+      return
+    }
     broadcast({
       state: 'available',
       version: info.version,
@@ -35,6 +54,7 @@ export function initUpdater(): void {
     broadcast({ state: 'not-available', message: '当前已是最新版本' })
   })
   autoUpdater.on('download-progress', (progress) => {
+    if (isMac) return
     broadcast({
       state: 'downloading',
       percent: Math.round(progress.percent),
@@ -42,6 +62,15 @@ export function initUpdater(): void {
     })
   })
   autoUpdater.on('update-downloaded', (info) => {
+    latestVersion = info.version
+    if (isMac) {
+      broadcast({
+        state: 'available',
+        version: info.version,
+        message: `发现新版本 v${info.version}（点击打开 DMG 下载，拖入「应用程序」覆盖即可）`
+      })
+      return
+    }
     broadcast({
       state: 'downloaded',
       version: info.version,
@@ -49,9 +78,18 @@ export function initUpdater(): void {
     })
   })
   autoUpdater.on('error', (err) => {
+    const raw = err?.message || String(err)
+    if (isMac && /code signature/i.test(raw)) {
+      broadcast({
+        state: 'available',
+        version: latestVersion ?? undefined,
+        message: `macOS 未配置 Apple 付费签名，请点击下载新版 DMG 拖入「应用程序」覆盖安装`
+      })
+      return
+    }
     broadcast({
       state: 'error',
-      message: `检查更新失败：${(err?.message || String(err)).slice(0, 120)}`
+      message: `检查更新失败：${raw.slice(0, 120)}`
     })
   })
 
@@ -85,11 +123,19 @@ export function initUpdater(): void {
 
   ipcMain.handle(IpcChannels.updaterDownload, async () => {
     if (!app.isPackaged) return
+    if (isMac) {
+      await shell.openExternal(macDmgUrl(latestVersion))
+      return
+    }
     await autoUpdater.downloadUpdate()
   })
 
-  ipcMain.handle(IpcChannels.updaterInstall, () => {
+  ipcMain.handle(IpcChannels.updaterInstall, async () => {
     if (!app.isPackaged) return
+    if (isMac) {
+      await shell.openExternal(macDmgUrl(latestVersion))
+      return
+    }
     // isSilent=true: 完全静默升级，不弹出 NSIS 安装向导窗口；isForceRunAfter=true: 升级后自动重新打开
     autoUpdater.quitAndInstall(true, true)
   })

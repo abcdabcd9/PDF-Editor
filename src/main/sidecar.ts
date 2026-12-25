@@ -585,7 +585,15 @@ class SidecarManager {
   public async signPades(
     pdfBytes: Uint8Array,
     certBytes: Uint8Array,
-    opts: { password?: string; reason?: string; location?: string; visible?: boolean; pageIndex?: number }
+    opts: {
+      password?: string
+      reason?: string
+      location?: string
+      visible?: boolean
+      pageIndex?: number
+      sigBox?: [number, number, number, number]
+      layer2Text?: string
+    }
   ): Promise<Uint8Array> {
     if (this.status.state !== 'running' || !this.port) {
       throw new Error('Sidecar 引擎未运行，请先重启引擎')
@@ -598,6 +606,12 @@ class SidecarManager {
     form.append('location', opts.location || '')
     form.append('visible', opts.visible === false ? 'false' : 'true')
     form.append('page_index', String(Math.max(0, opts.pageIndex || 0)))
+    if (opts.sigBox && opts.sigBox.length === 4) {
+      form.append('sig_box', opts.sigBox.join(','))
+    }
+    if (opts.layer2Text && opts.layer2Text.trim()) {
+      form.append('layer2_text', opts.layer2Text.trim())
+    }
     const res = await fetch(`http://127.0.0.1:${this.port}/v1/pdf/sign-pades`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.token}` },

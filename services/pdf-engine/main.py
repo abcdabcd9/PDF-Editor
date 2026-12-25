@@ -815,6 +815,8 @@ async def sign_pades_endpoint(
     field_name: str = Form(default="Signature1"),
     visible: str = Form(default="true"),
     page_index: int = Form(default=0),
+    sig_box: str = Form(default=""),
+    layer2_text: str = Form(default=""),
 ) -> Response:
     """使用用户提供的 .p12/.pfx 证书执行标准 PAdES 密码学数字签名（零第三方软件依赖，私钥不落盘保留）。"""
     import io
@@ -856,12 +858,20 @@ async def sign_pades_endpoint(
             fname = f"Signature{idx}"
 
         if visible.lower() == "true":
+            box = (36, 36, 260, 96)
+            if sig_box.strip():
+                try:
+                    parts = [float(v.strip()) for v in sig_box.split(",")]
+                    if len(parts) == 4 and parts[2] > parts[0] and parts[3] > parts[1]:
+                        box = (int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3]))
+                except ValueError:
+                    pass
             fields.append_signature_field(
                 w,
                 sig_field_spec=SigFieldSpec(
                     sig_field_name=fname,
                     on_page=max(0, int(page_index)),
-                    box=(36, 36, 260, 96),
+                    box=box,
                 ),
             )
         else:
@@ -874,7 +884,24 @@ async def sign_pades_endpoint(
             subfilter=fields.SigSeedSubFilter.PADES,
         )
         out_buf = io.BytesIO()
-        signers.sign_pdf(w, signature_meta=meta, signer=signer, output=out_buf)
+        if visible.lower() == "true" and layer2_text.strip():
+            from pyhanko.stamp import TextStampStyle
+            clean_txt = layer2_text.strip()
+            # 将 AutoFirma 常用占位符兼容映射为 pyHanko 占位符
+            clean_txt = (
+                clean_txt.replace("$$SUBJECTCN$$", "%(signer)s")
+                .replace("$$GIVENNAME$$", "%(signer)s")
+                .replace("$$SURNAME$$", "")
+                .replace("$$REASON$$", reason.strip())
+                .replace("$$LOCATION$$", location.strip())
+            )
+            import re as _re
+            clean_txt = _re.sub(r"\$\$SIGNDATE=[^$]+\$\$", "%(ts)s", clean_txt)
+            style = TextStampStyle(stamp_text=clean_txt)
+            pdf_signer = signers.PdfSigner(meta, signer=signer, stamp_style=style)
+            pdf_signer.sign_pdf(w, output=out_buf)
+        else:
+            signers.sign_pdf(w, signature_meta=meta, signer=signer, output=out_buf)
         return Response(content=out_buf.getvalue(), media_type="application/pdf")
     except ApiError:
         raise

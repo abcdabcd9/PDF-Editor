@@ -69,6 +69,7 @@ export type HubToolId =
   | 'unlock'
   | 'encrypt'
   | 'sign'
+  | 'cert-sign'
   | 'redact'
   | 'compare'
   | 'summarize'
@@ -379,6 +380,15 @@ export const HUB_TOOLS: HubToolDef[] = [
     tone: 'amber',
     icon: <LockIcon size={18} />,
     keywords: 'encrypt password 权限 加密'
+  },
+  {
+    id: 'cert-sign',
+    title: '电子证书签名',
+    desc: '支持 PDF 及所有文件（PAdES / CAdES / XAdES），Win/Mac 双端直连 AutoFirma',
+    category: 'security',
+    tone: 'amber',
+    icon: <LockIcon size={18} />,
+    keywords: 'autofirma pades cades xades fnmt accv dnie p12 pfx 电子证书 数字签名'
   },
   {
     id: 'sign',

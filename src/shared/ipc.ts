@@ -54,6 +54,9 @@ export const IpcChannels = {
   printerList: 'printer:list',
   certList: 'cert:list',
   certOpenAutoFirma: 'cert:openAutoFirma',
+  certAutoFirmaStatus: 'cert:autoFirmaStatus',
+  certPickAnyFile: 'cert:pickAnyFile',
+  certSignWithAutoFirma: 'cert:signWithAutoFirma',
   certPickP12: 'cert:pickP12',
   certSignPades: 'cert:signPades',
   draftSave: 'draft:save',
@@ -548,12 +551,44 @@ export interface PdfWorkstationApi {
   listCertificates(): Promise<Result<{ subject: string; issuer: string; notAfter: string; thumbprint: string; hasPrivateKey: boolean; isSpanishCa: boolean }[]>>
   /** 检测并启动西班牙官方 AutoFirma 执行具备法律效力的 PAdES 密码学签名 */
   openAutoFirma(bytes: Uint8Array, fileName?: string): Promise<Result<{ launched: boolean; downloadUrl?: string }>>
+  /** 检测本机是否安装西班牙官方 AutoFirma（Win/Mac 双端统一） */
+  getAutoFirmaStatus(): Promise<Result<{ installed: boolean; cliPath?: string; downloadUrl: string }>>
+  /** 选择任意本地文件用于电子证书签名（PDF / Word / XML / ZIP / 图片等） */
+  pickAnyFileForSign(): Promise<Result<{ path: string; name: string; size: number; isPdf: boolean; isXml: boolean } | null>>
+  /** 通过官方 AutoFirma CLI 执行签名并自动回传结果（PDF→PAdES / XML→XAdES / 其他→CAdES） */
+  signWithAutoFirma(opts: {
+    bytes?: Uint8Array
+    filePath?: string
+    fileName?: string
+    certFilter?: string
+    visible?: boolean
+    pageIndex?: number
+    sigBox?: [number, number, number, number]
+    layer2Text?: string
+    reason?: string
+    location?: string
+    saveToDisk?: boolean
+  }): Promise<Result<{
+    signedBytes?: Uint8Array
+    savedPath?: string
+    format: 'pades' | 'xades' | 'cades'
+    outputName: string
+  }>>
   /** 选择本地 .p12 / .pfx 数字证书文件 */
   pickP12Cert(): Promise<Result<{ path: string; name: string } | null>>
   /** 内置 pyHanko 直接执行标准 PAdES 密码学签名（无需 AutoFirma） */
   signPades(
     bytes: Uint8Array,
-    opts: { certPath: string; password: string; reason?: string; location?: string; visible?: boolean; pageIndex?: number }
+    opts: {
+      certPath: string
+      password: string
+      reason?: string
+      location?: string
+      visible?: boolean
+      pageIndex?: number
+      sigBox?: [number, number, number, number]
+      layer2Text?: string
+    }
   ): Promise<Result<Uint8Array>>
   /** 静默保存未保存草稿（防抖自动恢复，无退出弹窗） */
   saveDraft(meta: { key: string; name: string; path: string | null }, bytes: Uint8Array): Promise<Result<boolean>>

@@ -254,6 +254,14 @@ export default function App() {
   const [activeHubTool, setActiveHubTool] = useState<HubToolId | null>(null)
   const [flowOpen, setFlowOpen] = useState(false)
   const [certOpen, setCertOpen] = useState(false)
+  const [certStandalone, setCertStandalone] = useState(false)
+  const [pickedSigBox, setPickedSigBox] = useState<{
+    pageIndex: number
+    box: [number, number, number, number]
+    pageW: number
+    pageH: number
+  } | null>(null)
+  const [certPickingBox, setCertPickingBox] = useState(false)
   const [printOpen, setPrintOpen] = useState(false)
   const [stampOpen, setStampOpen] = useState(false)
   const [annotsOpen, setAnnotsOpen] = useState(false)
@@ -1253,6 +1261,13 @@ export default function App() {
   keyHandler.current = (e) => {
     const target = e.target as HTMLElement
     const inInput = ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)
+    if (e.key === 'Escape' && certPickingBox) {
+      setCertPickingBox(false)
+      setEditTool('select')
+      setCertOpen(true)
+      info('已取消框选签章位置')
+      return
+    }
     if (e.key === 'Escape' && searchOpen) {
       setSearchOpen(false)
       setSearchMatches([])
@@ -1419,6 +1434,11 @@ export default function App() {
       }
       return
     }
+    if (toolId === 'cert-sign') {
+      setCertStandalone(true)
+      setCertOpen(true)
+      return
+    }
     if (toolId === 'translate') {
       info('该功能已规划在后续批次（本地离线翻译模型挂载），敬请期待')
       return
@@ -1472,6 +1492,17 @@ export default function App() {
               setView('editor')
               info(`已在编辑器中打开：${f.name}`)
             }}
+          />
+        )}
+        {certOpen && (
+          <CertModal
+            bytes={null}
+            standalone
+            onClose={() => {
+              setCertOpen(false)
+              setCertStandalone(false)
+            }}
+            onNotify={info}
           />
         )}
       </div>
@@ -2071,6 +2102,28 @@ export default function App() {
                   opacity: 0.48
                 })
               }}
+              onPickSigBox={(p, bbox) => {
+                void (async () => {
+                  const pg = await doc.getPage(p + 1)
+                  const vp = pg.getViewport({ scale: 1 })
+                  const [x0, y0, x1, y1] = bbox
+                  // 屏幕左上原点 (pt) -> PDF 标准左下原点 [llx, lly, urx, ury] (pt)
+                  const llx = Math.max(0, Math.min(vp.width, x0))
+                  const urx = Math.max(llx + 40, Math.min(vp.width, x1))
+                  const lly = Math.max(0, Math.min(vp.height, vp.height - y1))
+                  const ury = Math.max(lly + 24, Math.min(vp.height, vp.height - y0))
+                  setPickedSigBox({
+                    pageIndex: p,
+                    box: [llx, lly, urx, ury],
+                    pageW: vp.width,
+                    pageH: vp.height
+                  })
+                  setCertPickingBox(false)
+                  setEditTool('select')
+                  setCertOpen(true)
+                  info(`已框选第 ${p + 1} 页签章位置（${Math.round(urx - llx)} × ${Math.round(ury - lly)} pt）`)
+                })()
+              }}
               onInk={(p, points) =>
                 void applyElement({
                   type: 'ink',
@@ -2479,32 +2532,49 @@ export default function App() {
       )}
       {certOpen && (
         <CertModal
-          bytes={bytes}
-          fileName={tab?.name || 'document.pdf'}
+          bytes={certStandalone ? null : bytes}
+          fileName={certStandalone ? undefined : tab?.name || 'document.pdf'}
           pageIndex={page}
-          onClose={() => setCertOpen(false)}
+          standalone={certStandalone}
+          pickedSigBox={pickedSigBox}
+          onRequestPickBox={() => {
+            setCertOpen(false)
+            setCertPickingBox(true)
+            setEditTool('sigbox')
+            info('请在 PDF 页面上拖动框选签章位置（按 Esc 取消并返回）')
+          }}
+          onClose={() => {
+            setCertOpen(false)
+            setCertStandalone(false)
+            setCertPickingBox(false)
+          }}
           onNotify={info}
           onSigned={(signedBytes) => {
             if (!tab) return
             invalidateTabCache(tab.id)
             dispatch({ type: 'push', id: tab.id, bytes: signedBytes })
           }}
-          onStampCert={(c) => {
+          onStampCert={(c, targetPage, sigBox, pageH) => {
             const cn = (c.subject.match(/CN=([^,]+)/i)?.[1] || c.subject).trim()
             const iss = (c.issuer.match(/CN=([^,]+)/i)?.[1] || c.issuer).trim()
             const stampText = `已数字签章：${cn}\n颁发者：${iss} · 有效期至 ${c.notAfter}`
+            const [llx, lly, urx, ury] = sigBox
+            const x = Math.max(0, llx)
+            const y = Math.max(0, pageH - ury)
+            const width = Math.max(120, urx - llx)
+            const height = Math.max(40, ury - lly)
             void applyElement({
               type: 'text',
-              pageIndex: page,
-              x: 42,
-              y: 740,
-              width: 360,
-              height: 46,
+              pageIndex: targetPage,
+              x,
+              y,
+              width,
+              height,
               text: stampText,
               size: 9,
               color: '#0f4c81'
             })
-            info(`已插入证书签章：${cn}`)
+            info(`已插入证书签章：${cn}（第 ${targetPage + 1} 页，仅供可视化预览，不具法律效力）`)
           }}
         />
       )}
