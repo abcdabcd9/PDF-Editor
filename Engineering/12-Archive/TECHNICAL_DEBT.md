@@ -10,7 +10,7 @@
 | TD-003 | P0 | 原先无本地 Lint 门禁且 `typescript-eslint@8.77.0` 与 `typescript@7.1.2` 存在 peer 冲突 | 缺少自动化静态检查 | 已按 `D-014` 接入 `oxlint`（`npm run lint` + CI `--deny-warnings`），10 条存量 warning 已清零（`0 errors, 0 warnings`） | P5 | RESOLVED |
 | TD-004 | P0 | 未经 T3 独立审查 / T5 审查即标记 ACCEPTED（P0、P1 均如此） | 与 UES 门禁要求存在偏差，已由负责人授权接受 | 在 P2（L3）起严格执行独立审查；必要时回补 P0/P1 审查记录 | P2 | ACCEPTED_RISK |
 | TD-005 | P1 | 原生对话框流程（打开/合并/拆分写盘/导图写盘/另存/覆盖确认）无自动化测试，仅人工点测 | 回归依赖人工 | 引入 Playwright/Electron 测试并以 mock 对话框驱动主进程 IPC | P4 | OPEN |
-| TD-006 | P1 | 不支持加密 PDF；pdf-lib 对复杂 PDF（表单、签名、部分压缩流）的保真度未做样本集验证；重排/合并可能丢失书签等文档级结构 | 个别文件处理失败或丢信息 | P3 提供解密；建立样本集（07-Testing-and-QA）做回归 | P3 | OPEN |
+| TD-006 | P1 | pdf-lib 对复杂 PDF（表单、签名、部分压缩流）的保真度未做样本集验证；重排/合并可能丢失书签等文档级结构（注：加密 PDF 解密已在 P3 实现） | 个别复杂文件处理失败或丢信息 | 建立复杂 PDF 样本集（07-Testing-and-QA）做回归 | 后续阶段 | OPEN |
 | TD-007 | P1 | 渲染层所有页面均建 DOM 占位并以 IntersectionObserver 懒渲染，数百页文档下 DOM 节点多；缩略图同理 | 超长文档滚动/内存开销 | 引入虚拟列表 | P4 压测时评估 | OPEN |
 | TD-008 | P2.1–P2.2 | Electron 主进程被系统强杀（如任务管理器结束进程、`SIGKILL`）时不会触发 `before-quit`，可能导致 `services/pdf-engine` 的 `python.exe` 子进程残留 | 端口/内存泄漏、孤儿进程残留 | 已实现 `--parent-pid` + `psutil` 守护线程看门狗，父进程消失后 2s 内自动退出 | P4 前 | RESOLVED |
 | TD-009 | P2.3–P2.5 | 编辑层选区模型与操作（`distributeLines` / `nudgeSpans` / 擦除）按单页设计，不支持跨页连续框选与跨页批量编辑 | 多页连续选字/批量排布需逐页操作 | 已升级 `spanSel` 为 `byPage` 跨页累积模型（按住 Ctrl/Shift 跨页选择并高亮），支持跨页批量擦除（`Delete`）；跨页单次拖动连续框选仍可后续增强 | P3 | RESOLVED |

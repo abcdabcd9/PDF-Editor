@@ -59,4 +59,11 @@
 ## 4. 临时文件与清理
 
 - 加密/解密、压缩、元数据、脱敏均在内存中完成，不落盘。
-- LibreOffice 无头转换使用 `%TEMP%/ues-pdf-win/convert-<uuid>/`，转换结束后在 `finally` 中立即递归删除。
+- LibreOffice 无头转换使用 `%TEMP%/ues-pdf-win/convert-<uuid>/`，转换结束后在 `finally` 块中立即递归删除。
+
+### 2.4 新增接口与编辑类型（v0.3.3–v0.3.4）
+
+| 方法 | 路径 / 元素类型 | 说明 |
+|---|---|---|
+| `POST` | `/v1/pdf/add-element`（`type: "highlight"` / `"deleteHighlight"`） | 标准 PDF `Highlight`（`Multiply` 正片叠底）批注，支持多行合并为单批注及按坐标命中删除 |
+| `POST` | `/v1/pdf/sign-pades` | 内置 `pyHanko` PAdES 防篡改数字签名（不加密正文），支持可选 `sig_box`（PDF 左下原点 `[llx, lly, urx, ury]`）与 `layer2_text`（兼容 `$$SUBJECTCN$$`、`$$SIGNDATE=...$$`、`$$REASON$$`、`$$LOCATION$$` 占位符）；真实证书验签在无证书 Windows 环境为 `UNVERIFIED` |
