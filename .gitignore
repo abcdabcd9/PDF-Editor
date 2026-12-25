@@ -1,8 +1,28 @@
+# 1. 敏感配置与凭证（严禁入库）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+
+# 2. 内部 AI 协同记录与敏感审计（物理硬隔离）
+.internal/
+*.local.md
+
+# 3. 依赖与构建缓存产物
 node_modules/
 out/
 dist/
 services/pdf-engine/build/
-*.log
 __pycache__/
 .venv/
 *.tsbuildinfo
+*.log
+
+# 4. 系统与临时杂项
+.DS_Store
+Thumbs.db
+*.tmp

@@ -1,11 +1,12 @@
 # 项目状态（PROJECT_STATE）
 
-- 项目：UES-PDF-WIN
-- 治理基线：UES V0.1（见 `00-Governance/ENGINEERING_STANDARD.md`，架构草案）
+- 项目：PDF 工具箱（`ues-pdf-win`）
+- 治理基线：`UES V1.0-RC6`（接入入口见根目录 `AGENTS.md`，历史规范见 `00-Governance/`）
+- 当前发布版本：`v0.3.4`（基准提交：`31deb2a`，Windows `x64` + macOS `arm64` 双端已发布）
 - 阶段详情：`06-Execution/PHASE_PLAN.md`
-- 更新日期：2026-12-20
+- 更新日期：2026-12-25
 
-## 阶段总览（项目阶段 P0–P4，非规范优先级）
+## 阶段总览（项目阶段 P0–P5，非规范优先级）
 
 | 阶段 | 范围 | 风险 | 重点门禁 | 状态 |
 |---|---|---|---|---|
@@ -14,8 +15,17 @@
 | P2 | 原位编辑与字体兜底（Python Sidecar + PyMuPDF，策略 A/B，元素级编辑） | L3 | G4–G5 | ACCEPTED |
 | P3 | OCR、Office 互转（LibreOffice）、加密/压缩/元数据 | L2/L3 | G5–G6 | ACCEPTED |
 | P4 | 压测、Windows 安装包、终版验收、首页工具中心与 UI 焕新 | L2 | G6–G7 | ACCEPTED |
+| P5 | 逐字划选/标准高光批注（`v0.3.3`）、AutoFirma 电子证书签名与 macOS 更新修复（`v0.3.4`）、UES V1.0-RC6 工程化接入 | L2/L3 | G0–G7 | READY_FOR_ACCEPTANCE（macOS/真实证书待实测） |
 
-## 说明
+## 关键基线（2026-12-25，`31deb2a`）
+
+- `npm run typecheck`：0 错误（exit 0）
+- `npm run check:ui`：4/4 项通过（exit 0）
+- `npm test`：14/14 通过（exit 0）
+- `npx eslint "src/**/*.{ts,tsx}"`（临时 `eslint@10.17.0`）：存量 `41 errors, 0 warnings`（42 files）；验收口径为相对冻结基线**新增诊断 = 0**
+- 真实 AutoFirma 签名、内置 `pyHanko` 签名及 macOS 更新引导：`UNVERIFIED`（当前 Windows 开发机无 AutoFirma 与电子证书）
+
+## 历史里程碑说明
 
 - P0 于 2026-12-19 经负责人授权标记为 `ACCEPTED`。证据：`npm run build` 通过；`npm run dev` 启动成功，Electron 窗口标题为 UES-PDF-WIN，启动日志无报错。五个 Tab 与 Sidecar 状态文字未做肉眼核对（无 GUI 截图）。
 - **P0 遗留项（负责人批准带入后续阶段，未关闭）**：未创建 `PROJECT_REQUIREMENTS.md`、`SYSTEM_ARCHITECTURE.md`、`TECHNOLOGY_STACK.md`；未配置 lint；未做 T3 独立审查。
