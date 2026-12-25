@@ -70,18 +70,6 @@ export default function TextOverlay({
   const [inkPreview, setInkPreview] = useState<[number, number][]>([])
   const [hoverY, setHoverY] = useState<number | null>(null)
   const [hoverPt, setHoverPt] = useState<{ x: number; y: number; cx: number; cy: number; snappedX: boolean; snappedY: boolean } | null>(null)
-  const [spanDrag, setSpanDrag] = useState<{
-    spans: TextSpan[]
-    originBox: Box
-    startX: number
-    startY: number
-    dxPt: number
-    dyPt: number
-    guideX?: number
-    guideY?: number
-    label: string
-  } | null>(null)
-  const spanDragRef = useRef<typeof spanDrag>(null)
   const [textSnap, setTextSnap] = useState<{
     x: number
     y: number
@@ -418,27 +406,6 @@ export default function TextOverlay({
         setHoverPt(null)
       }}
     >
-      {spanDrag && (
-        <>
-          {spanDrag.guideX !== undefined && (
-            <div className="text-snap-vguide" style={{ left: spanDrag.guideX }} />
-          )}
-          {spanDrag.guideY !== undefined && (
-            <div className="text-snap-guide" style={{ top: spanDrag.guideY }} />
-          )}
-          <div
-            className="text-ghost-box is-snapped"
-            style={{
-              left: (spanDrag.originBox.x0 + spanDrag.dxPt) * scale,
-              top: (spanDrag.originBox.y0 + spanDrag.dyPt) * scale,
-              width: Math.max(24, (spanDrag.originBox.x1 - spanDrag.originBox.x0) * scale),
-              height: Math.max(16, (spanDrag.originBox.y1 - spanDrag.originBox.y0) * scale)
-            }}
-          >
-            <span>{spanDrag.label}</span>
-          </div>
-        </>
-      )}
       {highlightFontName &&
         parsed?.spans
           .filter((s) => {

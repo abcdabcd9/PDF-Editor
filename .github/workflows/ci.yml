@@ -30,7 +30,7 @@ jobs:
         run: npm run typecheck
 
       - name: Lint
-        run: npm run lint
+        run: npx oxlint --deny-warnings src
 
       - name: UI/CSS regression check
         run: npm run check:ui

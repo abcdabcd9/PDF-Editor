@@ -52,7 +52,6 @@ import {
   FileTextIcon,
   FolderOpenIcon,
   GlobeIcon,
-  HandIcon,
   HeaderFooterIcon,
   HighlightIcon,
   HomeIcon,
@@ -61,7 +60,6 @@ import {
   InfoIcon,
   LockIcon,
   MergeIcon,
-  MoveIcon,
   NoteIcon,
   PenIcon,
   RedactIcon,
@@ -202,7 +200,7 @@ export default function App() {
         return {
           ...DEFAULT_SETTINGS,
           ...parsed,
-          shortcuts: { ...DEFAULT_SHORTCUTS, ...(parsed.shortcuts ?? {}) }
+          shortcuts: { ...DEFAULT_SHORTCUTS, ...parsed.shortcuts }
         }
       }
       const legacyMode = localStorage.getItem('ues-pdf:defaultOpenMode')
@@ -824,7 +822,7 @@ export default function App() {
     setSpanSel((prev) => {
       if (!add) return { page: pageIndex, ids, byPage: ids.length ? { [pageIndex]: ids } : {} }
       // 跨页累积选区：支持按住 Ctrl/Shift 在不同页同时框选或点选
-      const nextByPage: Record<number, string[]> = { ...(prev.byPage ?? {}) }
+      const nextByPage: Record<number, string[]> = { ...prev.byPage }
       const existing = new Set(nextByPage[pageIndex] ?? (prev.page === pageIndex ? prev.ids : []))
       for (const id of ids) {
         if (existing.has(id) && ids.length === 1) existing.delete(id)

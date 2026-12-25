@@ -35,9 +35,9 @@
 | :--- | :--- | :--- | :--- |
 | 类型检查 | `npm run typecheck` | `0` 错误（exit 0） | 必须通过 |
 | UI/CSS 回归 | `npm run check:ui` | `4/4` 项通过（exit 0） | 必须通过 |
-| 单元测试 | `npm test` | `14/14` 通过（exit 0） | 必须通过 |
+| 单元测试 | `npm test` | `22/22` 通过（exit 0） | 必须通过 |
 | 生产构建 | `npm run build` | exit 0 | 必须通过 |
-| 静态检查（Lint） | `npm run lint`（`oxlint src`；选型理由见 `D-014`） | `0 errors, 10 warnings` | 相对冻结基线**新增诊断 = 0** |
+| 静态检查（Lint） | `npm run lint`（`oxlint src`；选型理由见 `D-014`） | `0 errors, 0 warnings`（43 files） | CI 使用 `--deny-warnings` 硬门禁 |
 | Windows 打包 | `npm run dist:win` | `PDF-Editor-Setup-0.3.4-x64.exe` | 仅在负责人批准发布时执行 |
 | macOS 打包 | GitHub Actions `.github/workflows/build-mac.yml`（推送 `v*` 标签触发） | `PDF-Editor-0.3.4-arm64.dmg/.zip` | 仅在负责人批准发布时触发 |
 

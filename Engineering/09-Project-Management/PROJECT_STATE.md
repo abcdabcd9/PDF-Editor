@@ -21,8 +21,8 @@
 
 - `npm run typecheck`：0 错误（exit 0）
 - `npm run check:ui`：4/4 项通过（exit 0）
-- `npm test`：14/14 通过（exit 0）
-- `npm run lint`（`oxlint src`）：`0 errors, 10 warnings`（exit 0；选型理由见 `D-014`，已接入 CI 门禁）
+- `npm test`：`22/22` 通过（exit 0：`ops.test.ts` 14 + `ranges.test.ts` 8）
+- `npm run lint`（`oxlint src`）：`0 errors, 0 warnings`（exit 0；43 files，CI 已启用 `--deny-warnings`）
 - 真实 AutoFirma 签名、内置 `pyHanko` 签名及 macOS 更新引导：`UNVERIFIED`（当前 Windows 开发机无 AutoFirma 与电子证书）
 
 ## 历史里程碑说明

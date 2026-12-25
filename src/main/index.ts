@@ -315,7 +315,7 @@ function registerIpc(): void {
       }
     ): Promise<Result<boolean>> => {
       try {
-        const tmpFile = join(tmpdir(), `ues-print-${randomUUID()}-${basename(suggestedName).replace(/[^\w.\-]/g, '_')}`)
+        const tmpFile = join(tmpdir(), `ues-print-${randomUUID()}-${basename(suggestedName).replace(/[^\w.-]/g, '_')}`)
         await fs.writeFile(tmpFile, Buffer.from(bytes))
         const win = new BrowserWindow({
           show: !opts?.deviceName,
@@ -671,7 +671,7 @@ function registerIpc(): void {
         if (!found) {
           return { ok: true, data: { launched: false, downloadUrl } }
         }
-        const tmpFile = join(tmpdir(), `ues-sign-${randomUUID()}-${basename(fileName).replace(/[^\w.\-]/g, '_')}`)
+        const tmpFile = join(tmpdir(), `ues-sign-${randomUUID()}-${basename(fileName).replace(/[^\w.-]/g, '_')}`)
         await fs.writeFile(tmpFile, Buffer.from(bytes))
         if (process.platform === 'darwin') {
           execFile('open', ['-a', found, tmpFile], () => {})

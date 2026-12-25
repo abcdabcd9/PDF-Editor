@@ -18,10 +18,10 @@
 | :--- | :--- | :--- | :--- |
 | TypeScript | `npm run typecheck` | `0` 错误（exit 0） | 分别检查 `tsconfig.node.json` 与 `tsconfig.web.json` |
 | UI/CSS 回归 | `npm run check:ui` | `4/4` 通过（exit 0） | 守护核心样式与交互不退化 |
-| 单元测试 | `npm test` | `14/14` 通过（exit 0） | Vitest |
-| 静态检查（Lint） | `npm run lint` | `0 errors, 10 warnings`（`oxlint@1.99.0`） | 已接入 `package.json` 与 `.github/workflows/ci.yml`；因 `typescript-eslint@8.77.0` 仅支持 `typescript <6.1.0` 而本项目使用 `typescript@7.1.2`，经 `D-014` 改用原生支持 TS 7 的 `oxlint` |
+| 单元测试 | `npm test` | `22/22` 通过（exit 0） | Vitest（`ops.test.ts` 14 + `ranges.test.ts` 8） |
+| 静态检查（Lint） | `npm run lint` | `0 errors, 0 warnings`（`oxlint@1.99.0`） | 已接入 `package.json` 与 `.github/workflows/ci.yml`（`--deny-warnings`）；因 `typescript-eslint@8.77.0` 仅支持 `typescript <6.1.0` 而本项目使用 `typescript@7.1.2`，经 `D-014` 改用原生支持 TS 7 的 `oxlint` |
 
-> **冻结基线（10 条存量 warning）**：`no-unused-vars`（5）、`no-useless-escape`（2）、`unicorn(no-useless-fallback-in-spread)`（2）、`no-control-regex`（1）。后续改动须保持 **0 error 且相对基线新增诊断 = 0**；存量 warning 留待按模块专项清理，严禁在无关功能改动中顺手重构。
+> **门禁要求**：全部 10 条存量 warning 已于 `2026-12-25` 清零，CI 强制 `--deny-warnings`，后续改动须保持 **0 error、0 warning**。
 
 ## 3. 错误处理与日志
 

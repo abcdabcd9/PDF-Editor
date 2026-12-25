@@ -50,7 +50,11 @@ async function pickDir(win: BrowserWindow | undefined, title: string): Promise<s
   return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
 }
 
-const safeName = (n: string): string => basename(n).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+const safeName = (n: string): string =>
+  Array.from(basename(n), (ch) => {
+    const code = ch.charCodeAt(0)
+    return code <= 0x1f || '<>:"/\\|?*'.includes(ch) ? '_' : ch
+  }).join('')
 
 const IMAGE_MIME: Record<string, string> = {
   '.png': 'image/png',

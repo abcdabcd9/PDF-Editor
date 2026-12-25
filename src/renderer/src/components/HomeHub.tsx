@@ -488,7 +488,7 @@ export default function HomeHub({
   openTabCount,
   sidecar,
   loStatus,
-  onOpenEditor,
+  onOpenEditor: _onOpenEditor,
   onBackToEditor,
   onOpenRecent,
   onClearRecent,
