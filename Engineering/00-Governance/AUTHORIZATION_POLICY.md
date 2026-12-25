@@ -15,7 +15,7 @@
 
 | 操作类别 | 具体示例 | 授权要求 |
 | :--- | :--- | :--- |
-| 源码与配置改动 | 修改 `src/`、`services/pdf-engine/`、`tsconfig*.json`、`eslint.config.mjs` | 确认范围白名单后执行 |
+| 源码与配置改动 | 修改 `src/`、`services/pdf-engine/`、`tsconfig*.json`、`package.json` | 确认范围白名单后执行 |
 | 依赖与锁文件 | `npm install` / `npm uninstall` / `npm audit fix` / 修改 `package-lock.json` 或 `requirements.txt` | 需说明必要性、许可证与影响 |
 | Git 写操作 | `git commit` / `push` / `merge` / `rebase` / `tag` / 删除分支 / `reset --hard` | 禁止未经授权操作 `main`；UES 改动走 `chore/ues-governance` |
 | 正式构建与发布 | `npm run dist:win`、推送 `v*` 标签触发 macOS CI、创建 GitHub Release | 需通过门禁检查并记录关联 SHA |
